@@ -212,6 +212,7 @@
 #icons_text = "#000000"         # default: menu_text
 #icons_highlight_bg = "#000080" # default: menu_highlight_bg (motif: titlebar_bg_active)
 #icons_highlight_text = "#FFFFFF" # default: menu_highlight_text (motif: titlebar_text_active)
+#icons_padding = 1              # motif: between an icon's image and its well
 # Windows glide into place when maximized, snapped or restored, and shrink
 # into their desktop icons when minimized.
 #animations_enabled = true

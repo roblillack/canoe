@@ -59,7 +59,8 @@ While pre-1.0, the minor version is bumped for breaking changes.
 - A Motif style: `style = "motif"` under `[ui]` draws window frames, menus
   and desktop icons like the Motif window manager, in bevels shaded from the
   configured colors, with resize handles in the frames' corners. The style
-  brings its own defaults for the other `[ui]` settings. See Styles in the
+  brings its own defaults for the other `[ui]` settings, and
+  `icons_padding` makes its desktop icons' boxes larger. See Styles in the
   README.
 
 ### Changed

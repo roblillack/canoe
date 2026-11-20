@@ -802,6 +802,7 @@ pub(super) fn render_desktop_surface(state: &mut State, output_id: canoe::Output
             titlebar_bg: ui.titlebar_bg_inactive,
             titlebar_text: ui.titlebar_text_inactive,
             border: 0x404040FF,
+            padding: ui.icons_padding,
         };
         let font_name = ui.font_name.clone();
         let font_size = ui.font_size;

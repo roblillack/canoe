@@ -711,7 +711,9 @@ frame and titlebar take `titlebar_bg_active` or `titlebar_bg_inactive`, menus
 `titlebar_bg_inactive` (the selected one `icons_highlight_bg`, defaulting to
 `titlebar_bg_active`). The screen sharing picker marks its choice in
 `titlebar_bg_active`, too. `border_active`, `border_inactive` and the
-`button_*` colors are not used. Drag a frame's corner handle, as far as the grooves in
+`button_*` colors are not used. `icons_padding` sets the space between an
+icon's image and the well around it: 1 pixel by default, as in mwm, and more
+for larger boxes. Drag a frame's corner handle, as far as the grooves in
 the frame, to resize from that corner.
 
 #### All settings
@@ -751,6 +753,7 @@ icons_font_size = 12.0          # optional; defaults to font_size * 0.80
 icons_text = "#FFFFFF"          # optional; defaults to menu_text
 icons_highlight_bg = "#FFD000"  # optional; defaults to menu_highlight_bg (motif: titlebar_bg_active)
 icons_highlight_text = "#000000" # optional; defaults to menu_highlight_text (motif: titlebar_text_active)
+icons_padding = 1               # motif only: between an icon's image and its well; more makes larger boxes
 animations_enabled = true       # set to false to make windows jump into place
 animations_duration = 150       # milliseconds; 0 also turns animations off
 ```

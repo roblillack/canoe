@@ -22,22 +22,49 @@ const ICON_MARGIN: i32 = 5;
 /// How far the selected label's background reaches past the text.
 const LABEL_MARGIN: i32 = 3;
 
-/// The Motif style's icon cells fit the 62x83 box around icon and label,
-/// with the same 9 pixel gap between boxes across as up.
-const MOTIF_ICON_CELL_WIDTH: i32 = 71;
-const MOTIF_ICON_CELL_HEIGHT: i32 = 92;
-/// How far the box sits below the top of its cell. Centered across, it
-/// sits 4 pixels from the cell's left, so the boxes in the bottom-left
-/// corner keep the same distance from both screen edges.
-const MOTIF_ICON_TOP: i32 = 5;
-/// From the box's edge to the image: a raised bevel, the box's color, and a
-/// well one pixel sunken, one raised and one wide.
-const MOTIF_IMAGE_INSET: i32 = 7;
+/// Between the Motif style's boxes, across as well as up, and from the
+/// screen's edges.
+const MOTIF_ICON_GAP: i32 = 9;
 
-fn cell_size(style: UiStyle) -> (i32, i32) {
-    match style {
-        UiStyle::Win3x => (ICON_CELL_WIDTH, ICON_CELL_HEIGHT),
-        UiStyle::Motif => (MOTIF_ICON_CELL_WIDTH, MOTIF_ICON_CELL_HEIGHT),
+/// The parts of a Motif icon's box, in buffer pixels: from the outside, a
+/// raised bevel and the box's color, a well one bevel sunken and one
+/// raised, `padding` of the box's color and the image; below it a groove
+/// and the label. Bevels and lines round to whole device pixels on their
+/// own, so the box is measured here rather than scaled as a whole.
+struct MotifBox {
+    thin: i32,
+    thick: i32,
+    line: i32,
+    pad: i32,
+    /// From the well to the box's edge: the box's color and its bevel.
+    around: i32,
+    label_h: i32,
+    /// From the box's left and top edges to the image.
+    image_inset: i32,
+    width: i32,
+    height: i32,
+}
+
+impl MotifBox {
+    fn new(scale: &Scale, padding: i32) -> Self {
+        let (thin, thick, line) = (scale.bevel(1), scale.bevel(2), scale.line());
+        let pad = scale.px(padding);
+        let around = scale.px(2) + thick;
+        let label_h = scale.px(ICON_LABEL_HEIGHT);
+        let icon_px = scale.px(ICON_SIZE);
+        let image_inset = around + 2 * thin + pad;
+        let below_image = pad + 2 * thin + scale.px(2) + 2 * line + label_h + thick;
+        Self {
+            thin,
+            thick,
+            line,
+            pad,
+            around,
+            label_h,
+            image_inset,
+            width: icon_px + 2 * image_inset,
+            height: image_inset + icon_px + below_image,
+        }
     }
 }
 
@@ -226,32 +253,50 @@ impl DesktopSurface {
         }
 
         // Compute icon grid layout (bottom-left, left-to-right, then
-        // bottom-to-top), in logical pixels taken to buffer pixels.
-        let (cell_width, cell_height) = cell_size(theme.style);
-        let cell_w = scale.px(cell_width);
-        let cell_h = scale.px(cell_height);
-        let cols = ((buf_w - scale.px(ICON_MARGIN * 2)) / cell_w.max(1)).max(1);
-        self.icon_cols = cols;
+        // bottom-to-top), in buffer pixels. The cells, and where the image
+        // sits in one, from its top left.
         let icon_px = scale.px(ICON_SIZE);
-        let image_top = match theme.style {
-            UiStyle::Win3x => 0,
-            UiStyle::Motif => scale.px(MOTIF_ICON_TOP + MOTIF_IMAGE_INSET),
+        let margin = scale.px(ICON_MARGIN);
+        let (cell_w, cell_h, image_x, image_y) = match theme.style {
+            UiStyle::Win3x => {
+                let cell_w = scale.px(ICON_CELL_WIDTH);
+                (
+                    cell_w,
+                    scale.px(ICON_CELL_HEIGHT),
+                    (cell_w - icon_px) / 2,
+                    0,
+                )
+            }
+            UiStyle::Motif => {
+                // Each cell holds a box and a gap. The box sits as far from
+                // the cell's left and bottom as the gap is wide, less the
+                // margin, so the corner one is a gap from both screen edges.
+                let motif = MotifBox::new(&scale, theme.padding);
+                let gap = scale.px(MOTIF_ICON_GAP);
+                let (cell_w, cell_h) = (motif.width + gap, motif.height + gap);
+                let offset = (gap - margin).max(0);
+                let image_x = offset + motif.image_inset;
+                let image_y = cell_h - offset - motif.height + motif.image_inset;
+                (cell_w, cell_h, image_x, image_y)
+            }
         };
+        let cols = ((buf_w - 2 * margin) / cell_w.max(1)).max(1);
+        self.icon_cols = cols;
 
         let mut layouts = Vec::with_capacity(desktop_icons.len());
         for (i, icon) in desktop_icons.iter().enumerate() {
             let col = i as i32 % cols;
             let row = i as i32 / cols;
-            let x = scale.px(ICON_MARGIN + col * cell_width);
-            let y = buf_h - scale.px(ICON_MARGIN + cell_height + row * cell_height);
+            let x = margin + col * cell_w;
+            let y = buf_h - margin - (row + 1) * cell_h;
             layouts.push(DesktopIconLayout {
                 window_id: icon.window_id,
                 x,
                 y,
                 width: cell_w,
                 height: cell_h,
-                image_x: x + (cell_w - icon_px) / 2,
-                image_y: y + image_top,
+                image_x: x + image_x,
+                image_y: y + image_y,
             });
         }
         self.icons = layouts;
@@ -595,6 +640,8 @@ pub struct IconTheme {
     pub titlebar_bg: u32,
     pub titlebar_text: u32,
     pub border: u32,
+    /// Between a boxed icon's image and its well, in logical pixels.
+    pub padding: i32,
 }
 
 /// A font for text on an icon.
@@ -632,8 +679,15 @@ fn draw_motif_icon(
     } else {
         ColorGlyphs::Tinted
     };
-    let (thin, thick, line) = (scale.bevel(1), scale.bevel(2), scale.line());
-    let pad = scale.px(1);
+    let MotifBox {
+        thin,
+        thick,
+        line,
+        pad,
+        around,
+        label_h,
+        ..
+    } = MotifBox::new(scale, theme.padding);
     let icon_px = scale.px(ICON_SIZE);
     let image = Rect {
         x: layout.image_x,
@@ -643,9 +697,7 @@ fn draw_motif_icon(
     };
     let raised = image.inset(-(pad + thin));
     let well = raised.inset(-thin);
-    let around = scale.px(2) + thick;
     let groove_y = well.bottom() + scale.px(2) + line;
-    let label_h = scale.px(ICON_LABEL_HEIGHT);
     let label_y = groove_y + line;
     let frame = Rect::from_edges(
         well.x - around,

@@ -219,6 +219,9 @@ pub struct UiConfig {
     /// Text color for the selected icon and its label. When `None`, falls
     /// back to [`UiConfig::menu_highlight_text`].
     pub icons_highlight_text: Option<u32>,
+    /// With the Motif style, the space between an icon's image and the well
+    /// around it, which makes the icon's box larger.
+    pub icons_padding: i32,
     /// Whether windows glide and stretch into place when they are
     /// maximized, snapped or restored.
     pub animations_enabled: bool,
@@ -229,6 +232,8 @@ pub struct UiConfig {
 /// Longest animation duration accepted from the config file, in
 /// milliseconds.
 const MAX_ANIMATION_DURATION: u32 = 5000;
+/// The most [`UiConfig::icons_padding`] takes, in logical pixels.
+const MAX_ICONS_PADDING: i32 = 64;
 
 impl UiConfig {
     /// The defaults of `style`.
@@ -322,6 +327,7 @@ impl Default for UiConfig {
             icons_text: None,
             icons_highlight_bg: None,
             icons_highlight_text: None,
+            icons_padding: 1,
             animations_enabled: true,
             animations_duration: 150,
         }
@@ -942,6 +948,7 @@ struct UiConfigFile {
     icons_highlight_bg: Option<u32>,
     #[serde(default, deserialize_with = "deserialize_opt_color")]
     icons_highlight_text: Option<u32>,
+    icons_padding: Option<i32>,
     animations_enabled: Option<bool>,
     animations_duration: Option<u32>,
 }
@@ -1072,6 +1079,9 @@ impl UiConfig {
         }
         if let Some(color) = overrides.icons_highlight_text {
             self.icons_highlight_text = Some(color);
+        }
+        if let Some(padding) = overrides.icons_padding {
+            self.icons_padding = padding.clamp(0, MAX_ICONS_PADDING);
         }
         if let Some(enabled) = overrides.animations_enabled {
             self.animations_enabled = enabled;
@@ -1653,6 +1663,7 @@ mod tests {
             icons_text = "#101010"
             icons_highlight_bg = "#FFD000"
             icons_highlight_text = "#000000"
+            icons_padding = 7
         "##;
 
         let file_config = toml::from_str::<FileConfig>(contents).expect("parse config");
@@ -1665,6 +1676,20 @@ mod tests {
         assert_eq!(ui.icons_text, Some(0x101010FF));
         assert_eq!(ui.icons_highlight_bg, Some(0xFFD000FF));
         assert_eq!(ui.icons_highlight_text, Some(0x000000FF));
+        assert_eq!(ui.icons_padding, 7);
+    }
+
+    #[test]
+    fn test_icons_padding_clamped() {
+        let parse = |padding: &str| {
+            let contents = format!("[ui]\nicons_padding = {padding}\n");
+            let file_config = toml::from_str::<FileConfig>(&contents).expect("parse config");
+            let mut ui = UiConfig::default();
+            ui.apply(file_config.ui.expect("ui present"));
+            ui.icons_padding
+        };
+        assert_eq!(parse("-3"), 0);
+        assert_eq!(parse("1000"), MAX_ICONS_PADDING);
     }
 
     const SAMPLE_CONFIG: &str = include_str!("../contrib/canoe.toml");
