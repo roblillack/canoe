@@ -62,6 +62,9 @@ While pre-1.0, the minor version is bumped for breaking changes.
   brings its own defaults for the other `[ui]` settings, and
   `icons_padding` makes its desktop icons' boxes larger. See Styles in the
   README.
+- An IRIX style: `style = "irix"` draws window frames like IRIX's 4Dwm, in
+  soft bevels outlined in black, with a bold italic title, and menus and
+  icons like the Motif style's.
 
 ### Changed
 
@@ -84,6 +87,9 @@ While pre-1.0, the minor version is bumped for breaking changes.
   only after the windows still on screen. (#145)
 - Menus always cast the flat L-shaped shadow, whether window shadows are on
   or off.
+- Desktop icon labels are upright even when `font_name` is italic or
+  oblique, as they were already regular when it is bold. `icons_font_name`
+  still picks any font.
 
 ### Fixed
 

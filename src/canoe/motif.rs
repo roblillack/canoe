@@ -4,7 +4,9 @@
 use super::font;
 use super::geometry::Rect;
 use super::render::{ColorGlyphs, Renderer};
-use super::titlebar::{center_title, layout_buttons, FramePaint, FrameStyle, TitlebarButton};
+use super::titlebar::{
+    center_title, layout_buttons, FramePaint, FrameRects, FrameStyle, TitlebarButton,
+};
 use crate::config::TitleAlign;
 
 /// A background and the two shades a Motif bevel on it is drawn in, as
@@ -163,38 +165,11 @@ pub(super) fn paint_frame(renderer: &mut Renderer, paint: &FramePaint<'_>) {
     // The band between the outer edge and the inside, raised outside and
     // sunken in.
     let (outer, inside) = (rects.outer, rects.inside);
-    let band = |r: &mut Renderer, x0: i32, y0: i32, x1: i32, y1: i32| {
-        let rect = Rect::from_edges(x0, y0, x1, y1);
-        r.fill_rect(rect.x, rect.y, rect.width, rect.height, argb(shades.bg));
-    };
-    band(renderer, outer.x, outer.y, outer.right(), inside.y);
-    band(
-        renderer,
-        outer.x,
-        inside.bottom(),
-        outer.right(),
-        outer.bottom(),
-    );
-    band(renderer, outer.x, inside.y, inside.x, inside.bottom());
-    band(
-        renderer,
-        inside.right(),
-        inside.y,
-        outer.right(),
-        inside.bottom(),
-    );
+    fill_band(renderer, outer, inside, argb(shades.bg));
     bevel(renderer, outer, outer_depth, Relief::Raised, &shades);
     bevel(renderer, inside.inset(-thin), thin, Relief::Sunken, &shades);
     if !fixed {
-        corner_handles(
-            renderer,
-            rects.outer,
-            rects.inside,
-            rects.titlebar,
-            outer_depth,
-            thin,
-            &shades,
-        );
+        corner_handles(renderer, rects, (outer_depth, thin), thin, &shades);
     }
 
     let strip = rects.titlebar;
@@ -269,11 +244,29 @@ pub(super) fn paint_frame(renderer: &mut Renderer, paint: &FramePaint<'_>) {
     }
     panel(renderer, title, thin, Relief::Raised, &shades);
 
+    draw_title(renderer, paint, title.inset(thin));
+}
+
+/// Fill the band between `outer` and `inside` with `color` (0xAARRGGBB).
+pub(super) fn fill_band(renderer: &mut Renderer, outer: Rect, inside: Rect, color: u32) {
+    let mut band = |x0: i32, y0: i32, x1: i32, y1: i32| {
+        let rect = Rect::from_edges(x0, y0, x1, y1);
+        renderer.fill_rect(rect.x, rect.y, rect.width, rect.height, color);
+    };
+    band(outer.x, outer.y, outer.right(), inside.y);
+    band(outer.x, inside.bottom(), outer.right(), outer.bottom());
+    band(outer.x, inside.y, inside.x, inside.bottom());
+    band(inside.right(), inside.y, outer.right(), inside.bottom());
+}
+
+/// Draw the window's title in `area` of the titlebar, as configured.
+pub(super) fn draw_title(renderer: &mut Renderer, paint: &FramePaint<'_>, area: Rect) {
+    let base = &paint.base;
+    let (ui, scale) = (base.ui, base.scale);
     let Some(text) = paint.title.filter(|t| !t.is_empty()) else {
         return;
     };
     let padding = scale.px((ui.font_size * 0.5).round().max(0.0) as i32);
-    let area = title.inset(thin);
     let (x, width) = match ui.titlebar_text_align {
         TitleAlign::Left => (area.x, area.width),
         TitleAlign::Center => {
@@ -312,24 +305,31 @@ pub(super) fn paint_frame(renderer: &mut Renderer, paint: &FramePaint<'_>) {
 }
 
 /// The grooves where mwm's corner resize handles end: across the band on
-/// each side, as far from the corners as the titlebar's buttons reach.
-fn corner_handles(
+/// each side, as far from the corners as the titlebar's buttons reach. They
+/// run from `across.0` inside the outer edge to `across.1` outside the
+/// inside, cut `line` deep.
+pub(super) fn corner_handles(
     renderer: &mut Renderer,
-    outer: Rect,
-    inside: Rect,
-    titlebar: Rect,
-    outer_depth: i32,
+    rects: &FrameRects,
+    across: (i32, i32),
     line: i32,
     shades: &Shades,
 ) {
+    let FrameRects {
+        outer,
+        inside,
+        titlebar,
+        ..
+    } = *rects;
+    let (from_outer, from_inside) = across;
     // Measured from the left and the top, the handle reaches past the
     // border and as far as the (square) buttons are wide.
     let corner = (inside.x - outer.x) + titlebar.height;
     let corner_y = (inside.y - outer.y) + titlebar.height;
-    let across_x = (outer.x + outer_depth, inside.x - line);
-    let across_x_right = (inside.right() + line, outer.right() - outer_depth);
-    let across_y = (outer.y + outer_depth, inside.y - line);
-    let across_y_bottom = (inside.bottom() + line, outer.bottom() - outer_depth);
+    let across_x = (outer.x + from_outer, inside.x - from_inside);
+    let across_x_right = (inside.right() + from_inside, outer.right() - from_outer);
+    let across_y = (outer.y + from_outer, inside.y - from_inside);
+    let across_y_bottom = (inside.bottom() + from_inside, outer.bottom() - from_outer);
     if outer.width > 2 * corner + 2 * line {
         for x in [outer.x + corner, outer.right() - corner] {
             groove(renderer, false, x, across_y, line, shades);

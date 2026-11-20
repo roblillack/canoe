@@ -23,42 +23,55 @@ pub fn titlebar_height(ui: &UiConfig) -> i32 {
 /// The bar's height in logical pixels. Win3x: `0.8·font_size` rounded,
 /// doubled plus one so the bar always has a center row. Motif: a line of
 /// text and two pixels above and below it, as mwm's, whose bevels take one
-/// of them.
+/// of them. IRIX: as 4Dwm's, three more for its deeper bevels and the line
+/// under the titlebar.
 fn bar_height(ui: &UiConfig) -> i32 {
+    let text = (1.2 * ui.font_size).round() as i32;
     match ui.style {
         UiStyle::Win3x => {
             let base = (0.8 * ui.font_size).round() as i32;
             (base * 2 + 1).max(1)
         }
-        UiStyle::Motif => ((1.2 * ui.font_size).round() as i32 + 4).max(1),
+        UiStyle::Motif => (text + 4).max(1),
+        UiStyle::Irix => (text + 7).max(IRIX_TITLE_RULE + 1),
     }
 }
 
 /// The separator line's height in logical pixels: mwm's gadgets sit right
-/// on the content's sunken edge, without one.
+/// on the content's sunken edge, without one, and 4Dwm draws its line in
+/// the bar.
 fn separator_height(ui: &UiConfig) -> i32 {
     match ui.style {
         UiStyle::Win3x => SEPARATOR_HEIGHT,
-        UiStyle::Motif => 0,
+        UiStyle::Motif | UiStyle::Irix => 0,
     }
 }
 
-/// The gap between the titlebar's buttons, in logical pixels: mwm's sit
-/// right next to each other.
+/// The height of the titlebar's (square) buttons, in logical pixels: all of
+/// the bar, but for the line 4Dwm draws under them.
+fn button_size(ui: &UiConfig) -> i32 {
+    match ui.style {
+        UiStyle::Win3x | UiStyle::Motif => bar_height(ui),
+        UiStyle::Irix => bar_height(ui) - IRIX_TITLE_RULE,
+    }
+}
+
+/// The gap between the titlebar's buttons, in logical pixels: mwm's and
+/// 4Dwm's sit right next to each other.
 fn button_gap(ui: &UiConfig) -> i32 {
     match ui.style {
         UiStyle::Win3x => BUTTON_GAP,
-        UiStyle::Motif => 0,
+        UiStyle::Motif | UiStyle::Irix => 0,
     }
 }
 
 /// How far from a corner the frame resizes in both directions, in logical
-/// pixels along each edge. mwm cuts handles into the frame that reach as far
-/// as the titlebar buttons.
+/// pixels along each edge. mwm and 4Dwm cut handles into the frame that
+/// reach as far as the titlebar buttons.
 pub fn resize_corner(ui: &UiConfig) -> i32 {
     match ui.style {
         UiStyle::Win3x => ui.border_width,
-        UiStyle::Motif => ui.border_width + bar_height(ui),
+        UiStyle::Motif | UiStyle::Irix => ui.border_width + bar_height(ui),
     }
 }
 
@@ -71,6 +84,10 @@ const BORDER_OUTER: i32 = 1;
 /// The Motif style's fixed-size frame: a raised edge, a pixel of the frame's
 /// color and a sunken one, without resize handles.
 const MOTIF_BORDER_FIXED: i32 = 3;
+
+/// The black line between the IRIX style's titlebar and the content, in
+/// logical pixels.
+pub(super) const IRIX_TITLE_RULE: i32 = 1;
 
 /// The gap between the minimize and maximize buttons, in logical pixels.
 const BUTTON_GAP: i32 = 1;
@@ -363,7 +380,7 @@ pub fn button_rects(
         x: 0,
         y: 0,
         width: content_width,
-        height: bar_height(ui),
+        height: button_size(ui),
     };
     layout_buttons(strip, button_gap(ui), show_minimize, show_maximize)
 }
@@ -1120,9 +1137,10 @@ fn frame_hole(rects: &FrameRects) -> Option<Rectangle<i32, Buffer>> {
 
 /// Paint a frame with `renderer`, which must start out fully transparent.
 fn paint_frame(renderer: &mut Renderer, paint: &FramePaint<'_>) {
-    if paint.base.ui.style == UiStyle::Motif {
-        super::motif::paint_frame(renderer, paint);
-        return;
+    match paint.base.ui.style {
+        UiStyle::Win3x => {}
+        UiStyle::Motif => return super::motif::paint_frame(renderer, paint),
+        UiStyle::Irix => return super::irix::paint_frame(renderer, paint),
     }
     Titlebar::draw_base_frame(renderer, &paint.base);
 
@@ -1684,7 +1702,7 @@ mod tests {
     /// painted whole, and nothing of it falls into the hole.
     #[test]
     fn frames_paint_the_same_in_pieces() {
-        for style in [UiStyle::Win3x, UiStyle::Motif] {
+        for style in [UiStyle::Win3x, UiStyle::Motif, UiStyle::Irix] {
             frames_of_style_paint_the_same_in_pieces(&UiConfig::for_style(style));
         }
     }

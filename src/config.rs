@@ -90,6 +90,9 @@ pub enum UiStyle {
     /// The Motif window manager: everything raised or sunk in bevels shaded
     /// from its own color, with resize handles cut into the frame's corners.
     Motif,
+    /// IRIX's 4Dwm: Motif's bevels, softened and outlined in black, around
+    /// a titlebar in a bold italic font.
+    Irix,
 }
 
 /// Where the title sits in a window's titlebar.
@@ -241,6 +244,7 @@ impl UiConfig {
         match style {
             UiStyle::Win3x => Self::default(),
             UiStyle::Motif => Self::motif(),
+            UiStyle::Irix => Self::irix(),
         }
     }
 
@@ -266,14 +270,38 @@ impl UiConfig {
         }
     }
 
+    /// 4Dwm's look: a tan focused window, gray for the rest, light gray
+    /// menus, a blue desktop, and a bold italic font.
+    fn irix() -> Self {
+        Self {
+            style: UiStyle::Irix,
+            border_width: 8,
+            titlebar_text_active: 0x000000FF,
+            titlebar_text_inactive: 0x000000FF,
+            titlebar_bg_active: 0xA59F80FF,
+            titlebar_bg_inactive: 0x808080FF,
+            titlebar_text_align: TitleAlign::Left,
+            menu_bg: 0xC1C1C1FF,
+            menu_text: 0x000000FF,
+            // Like Motif's, a 4Dwm menu raises the selected entry.
+            menu_highlight_bg: 0xC1C1C1FF,
+            menu_highlight_text: 0x000000FF,
+            font_name: Some("sans:bold:italic".to_string()),
+            // With Canoe's titlebar formula, 4Dwm's 24 pixel titlebar.
+            font_size: 14.0,
+            desktop_background: 0x4C719EFF,
+            ..Self::default()
+        }
+    }
+
     /// The background and text color that mark what is selected: a
-    /// highlighted menu entry's, or with the Motif style, whose menus raise
-    /// their selection instead of coloring it, the focused window's
+    /// highlighted menu entry's, or with the beveled styles, whose menus
+    /// raise their selection instead of coloring it, the focused window's
     /// titlebar's.
     pub fn accent(&self) -> (u32, u32) {
         match self.style {
             UiStyle::Win3x => (self.menu_highlight_bg, self.menu_highlight_text),
-            UiStyle::Motif => (self.titlebar_bg_active, self.titlebar_text_active),
+            UiStyle::Motif | UiStyle::Irix => (self.titlebar_bg_active, self.titlebar_text_active),
         }
     }
 
@@ -2047,6 +2075,12 @@ mod tests {
         assert_eq!(motif.titlebar_bg_active, 0x5F9EA0FF);
         assert_eq!(motif.border_width, 7);
         assert!(motif.shadows_enabled);
+
+        let irix = parse("[ui]\nstyle = \"irix\"\n");
+        assert_eq!(irix.style, UiStyle::Irix);
+        assert_eq!(irix.titlebar_bg_active, 0xA59F80FF);
+        assert_eq!(irix.font_name.as_deref(), Some("sans:bold:italic"));
+        assert_eq!(irix.titlebar_text_align, TitleAlign::Left);
 
         // Settings next to the style change its defaults, wherever they are.
         let ui = parse("[ui]\nborder_width = 4\nstyle = \"motif\"\nfont_size = 14\n");

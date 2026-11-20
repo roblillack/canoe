@@ -151,6 +151,8 @@ const BORDER_COLOR: u32 = 0x000000FF;
 const MOTIF_BEVEL: i32 = 2;
 /// The double line under a Motif menu's title: line, gap, line, gap.
 const MOTIF_TITLE_RULE: i32 = 4;
+/// The black outline around an IRIX menu's Motif bevel, in logical pixels.
+const IRIX_OUTLINE: i32 = 1;
 
 #[derive(Debug, Clone)]
 pub struct MenuTheme {
@@ -189,11 +191,11 @@ struct MenuCache {
 
 impl MenuTheme {
     pub fn from_ui(ui: &UiConfig) -> Self {
-        // mwm's menu titles are part of the menu; Canoe's are styled like an
-        // inactive titlebar.
+        // mwm's and 4Dwm's menu titles are part of the menu; Canoe's are
+        // styled like an inactive titlebar.
         let (titlebar_bg, titlebar_text) = match ui.style {
             UiStyle::Win3x => (ui.titlebar_bg_inactive, ui.titlebar_text_inactive),
-            UiStyle::Motif => (ui.menu_bg, ui.menu_text),
+            UiStyle::Motif | UiStyle::Irix => (ui.menu_bg, ui.menu_text),
         };
         Self {
             style: ui.style,
@@ -213,20 +215,21 @@ impl MenuTheme {
         self.l_shadow_size()
     }
 
-    /// The flat L-shaped shadow; mwm's menus cast none.
+    /// The flat L-shaped shadow; mwm's and 4Dwm's menus cast none.
     fn l_shadow_size(&self) -> i32 {
         match self.style {
             UiStyle::Win3x => L_SHADOW_SIZE,
-            UiStyle::Motif => 0,
+            UiStyle::Motif | UiStyle::Irix => 0,
         }
     }
 
-    /// The frame around the rows, in logical pixels: an outline, or a
-    /// Motif bevel.
+    /// The frame around the rows, in logical pixels: an outline, a Motif
+    /// bevel, or both.
     fn frame(&self) -> i32 {
         match self.style {
             UiStyle::Win3x => 1,
             UiStyle::Motif => MOTIF_BEVEL,
+            UiStyle::Irix => IRIX_OUTLINE + MOTIF_BEVEL,
         }
     }
 
@@ -234,7 +237,7 @@ impl MenuTheme {
     fn header_height(&self) -> i32 {
         match self.style {
             UiStyle::Win3x => item_height(self),
-            UiStyle::Motif => item_height(self) + MOTIF_TITLE_RULE,
+            UiStyle::Motif | UiStyle::Irix => item_height(self) + MOTIF_TITLE_RULE,
         }
     }
 
@@ -322,6 +325,7 @@ impl WindowMenu {
         let border = match self.theme.style {
             UiStyle::Win3x => scale.line(),
             UiStyle::Motif => scale.bevel(MOTIF_BEVEL),
+            UiStyle::Irix => scale.line() + scale.bevel(MOTIF_BEVEL),
         };
         let rows = rows_height(&self.items, &self.theme, self.header_title.is_some());
         let menu = match self.theme.style {
@@ -334,7 +338,7 @@ impl WindowMenu {
             // A bevel can be deeper than its logical size (two lines at 1.5
             // are four pixels), and nothing lies outside to take that up:
             // the box keeps its logical edges, and the bevel goes inside.
-            UiStyle::Motif => {
+            UiStyle::Motif | UiStyle::Irix => {
                 let frame = self.theme.frame() * 2;
                 Rect::from_edges(
                     0,
@@ -720,6 +724,18 @@ impl WindowMenu {
                     &shades,
                 );
             }
+            UiStyle::Irix => {
+                let line = geometry.line;
+                let shades = Shades::of(self.theme.bg);
+                draw_border_rect(&mut renderer, menu, line, rgba_to_argb(BORDER_COLOR));
+                motif::panel(
+                    &mut renderer,
+                    menu.inset(line),
+                    geometry.border - line,
+                    Relief::Raised,
+                    &shades,
+                );
+            }
         }
 
         let row_ctx = MenuRowContext {
@@ -876,7 +892,7 @@ fn draw_menu_row(
 
     let row = match ctx.theme.style {
         UiStyle::Win3x => ctx.fill_row(renderer, row_rect, bg),
-        UiStyle::Motif => {
+        UiStyle::Motif | UiStyle::Irix => {
             // The selected entry is raised, not colored (unless configured).
             let rect = ctx.row_rect(row_rect);
             let relief_bg = if is_active {
@@ -893,7 +909,7 @@ fn draw_menu_row(
                 rgba_to_argb(relief_bg),
             );
             if is_active {
-                let depth = ctx.geometry.border;
+                let depth = ctx.scale.bevel(MOTIF_BEVEL);
                 motif::bevel(renderer, rect, depth, Relief::Raised, &shades);
             }
             (rect.y, rect.height)
@@ -916,7 +932,7 @@ fn draw_menu_row(
                 blend_argb(rgba_to_argb(ctx.theme.text), bg),
             ),
             // Etched in: a shaded line over a lit one.
-            UiStyle::Motif => {
+            UiStyle::Motif | UiStyle::Irix => {
                 let shades = Shades::of(ctx.theme.bg);
                 let at = top + height / 2;
                 motif::groove(renderer, true, at, (x, x + width), line, &shades);
@@ -1164,7 +1180,7 @@ pub(crate) mod tests {
     /// whether window shadows are on or off.
     #[test]
     fn only_win3x_menus_cast_shadows() {
-        for style in [UiStyle::Win3x, UiStyle::Motif] {
+        for style in [UiStyle::Win3x, UiStyle::Motif, UiStyle::Irix] {
             for shadows_enabled in [true, false] {
                 let ui = UiConfig {
                     shadows_enabled,
@@ -1173,7 +1189,7 @@ pub(crate) mod tests {
                 let theme = MenuTheme::from_ui(&ui);
                 let shadow = match style {
                     UiStyle::Win3x => L_SHADOW_SIZE,
-                    UiStyle::Motif => 0,
+                    UiStyle::Motif | UiStyle::Irix => 0,
                 };
                 assert_eq!(theme.shadow_right(), shadow, "{style:?}");
                 assert_eq!(theme.shadow_bottom(), shadow, "{style:?}");

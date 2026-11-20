@@ -25,45 +25,71 @@ const LABEL_MARGIN: i32 = 3;
 /// Between the Motif style's boxes, across as well as up, and from the
 /// screen's edges.
 const MOTIF_ICON_GAP: i32 = 9;
+/// The inside of the IRIX style's well: 4Dwm's icons are landscape, a
+/// picture of the window more than an emblem, and the image sits in the
+/// middle.
+const IRIX_ICON_WELL: (i32, i32) = (85, 64);
+/// Between the IRIX style's 97 pixel square boxes, and from the screen's
+/// edges.
+const IRIX_ICON_GAP: i32 = 7;
 
-/// The parts of a Motif icon's box, in buffer pixels: from the outside, a
-/// raised bevel and the box's color, a well one bevel sunken and one
-/// raised, `padding` of the box's color and the image; below it a groove
-/// and the label. Bevels and lines round to whole device pixels on their
-/// own, so the box is measured here rather than scaled as a whole.
+/// The parts of a boxed (Motif or IRIX) icon, in buffer pixels: from the
+/// outside, a raised bevel and the box's color, a well one bevel sunken and
+/// one raised, and inside it the image, in the middle; below the well a
+/// groove and the label. Bevels and lines round to whole device pixels on
+/// their own, so the box is measured here rather than scaled as a whole.
 struct MotifBox {
     thin: i32,
     thick: i32,
     line: i32,
-    pad: i32,
     /// From the well to the box's edge: the box's color and its bevel.
     around: i32,
     label_h: i32,
-    /// From the box's left and top edges to the image.
-    image_inset: i32,
+    /// The well's inside, and its offset from the box's top left corner.
+    inside: Rect,
+    /// From the box's top left corner to the image.
+    image_x: i32,
+    image_y: i32,
     width: i32,
     height: i32,
 }
 
 impl MotifBox {
-    fn new(scale: &Scale, padding: i32) -> Self {
+    /// The style's box. `padding`, Motif's space between the image and the
+    /// well, is in logical pixels.
+    fn new(scale: &Scale, style: UiStyle, padding: i32) -> Self {
         let (thin, thick, line) = (scale.bevel(1), scale.bevel(2), scale.line());
-        let pad = scale.px(padding);
         let around = scale.px(2) + thick;
         let label_h = scale.px(ICON_LABEL_HEIGHT);
         let icon_px = scale.px(ICON_SIZE);
-        let image_inset = around + 2 * thin + pad;
-        let below_image = pad + 2 * thin + scale.px(2) + 2 * line + label_h + thick;
+        let (inside_w, inside_h) = match style {
+            UiStyle::Irix => {
+                let (width, height) = IRIX_ICON_WELL;
+                (scale.px(width), scale.px(height))
+            }
+            UiStyle::Win3x | UiStyle::Motif => {
+                let size = icon_px + 2 * scale.px(padding);
+                (size, size)
+            }
+        };
+        let inset = around + 2 * thin;
+        let below_inside = 2 * thin + scale.px(2) + 2 * line + label_h + thick;
         Self {
             thin,
             thick,
             line,
-            pad,
             around,
             label_h,
-            image_inset,
-            width: icon_px + 2 * image_inset,
-            height: image_inset + icon_px + below_image,
+            inside: Rect {
+                x: inset,
+                y: inset,
+                width: inside_w,
+                height: inside_h,
+            },
+            image_x: inset + (inside_w - icon_px) / 2,
+            image_y: inset + (inside_h - icon_px) / 2,
+            width: inside_w + 2 * inset,
+            height: inset + inside_h + below_inside,
         }
     }
 }
@@ -267,16 +293,19 @@ impl DesktopSurface {
                     0,
                 )
             }
-            UiStyle::Motif => {
+            UiStyle::Motif | UiStyle::Irix => {
                 // Each cell holds a box and a gap. The box sits as far from
                 // the cell's left and bottom as the gap is wide, less the
                 // margin, so the corner one is a gap from both screen edges.
-                let motif = MotifBox::new(&scale, theme.padding);
-                let gap = scale.px(MOTIF_ICON_GAP);
-                let (cell_w, cell_h) = (motif.width + gap, motif.height + gap);
+                let boxed = MotifBox::new(&scale, theme.style, theme.padding);
+                let gap = scale.px(match theme.style {
+                    UiStyle::Irix => IRIX_ICON_GAP,
+                    _ => MOTIF_ICON_GAP,
+                });
+                let (cell_w, cell_h) = (boxed.width + gap, boxed.height + gap);
                 let offset = (gap - margin).max(0);
-                let image_x = offset + motif.image_inset;
-                let image_y = cell_h - offset - motif.height + motif.image_inset;
+                let image_x = offset + boxed.image_x;
+                let image_y = cell_h - offset - boxed.height + boxed.image_y;
                 (cell_w, cell_h, image_x, image_y)
             }
         };
@@ -329,7 +358,7 @@ impl DesktopSurface {
                 let icon = &desktop_icons[i];
                 let layout = &self.icons[i];
                 let is_selected = selected == Some(icon.window_id);
-                if theme.style == UiStyle::Motif {
+                if theme.style != UiStyle::Win3x {
                     let label = IconLabel {
                         font_name: label_font_name,
                         font_size: label_font_size,
@@ -607,18 +636,21 @@ pub fn desktop_input_area(
     (x1 > x0 && y1 > y0).then_some((x0, y0, x1 - x0, y1 - y0))
 }
 
-/// Build a regular-weight fontconfig query from a base UI font name.
+/// Build a regular-weight, upright fontconfig query from a base UI font name.
 ///
-/// Strips bold-related properties so that icon labels render in the regular
-/// weight even when the main UI font is configured as bold. Returns `"sans"`
-/// when `base` is `None` or empty.
+/// Strips bold- and slant-related properties so that icon labels render in
+/// the regular weight and upright even when the main UI font is configured
+/// as bold or italic. Returns `"sans"` when `base` is `None` or empty.
 pub fn regular_weight_font_query(base: Option<&str>) -> String {
     let base = base.unwrap_or("sans");
     let parts: Vec<&str> = base
         .split(':')
         .filter(|part| {
             let lower = part.to_ascii_lowercase();
-            !lower.starts_with("style=") && !lower.starts_with("weight=") && lower != "bold"
+            !lower.starts_with("style=")
+                && !lower.starts_with("weight=")
+                && !lower.starts_with("slant=")
+                && !matches!(lower.as_str(), "bold" | "italic" | "oblique")
         })
         .collect();
     let family = if parts.is_empty() { "sans" } else { parts[0] };
@@ -651,10 +683,10 @@ struct IconLabel<'a> {
     font_size: f32,
 }
 
-/// Draw an icon as mwm does: the image in a well in a raised box, its label
-/// below a groove. The selected icon, and one asking for attention, take
-/// the highlight colors; the selected one's label grows to show more of the
-/// title.
+/// Draw an icon as mwm or 4Dwm does: the image in a well in a raised box,
+/// its label below a groove; 4Dwm's well is wider than it is tall. The
+/// selected icon, and one asking for attention, take the highlight colors;
+/// the selected one's label grows to show more of the title.
 #[allow(clippy::too_many_arguments)]
 fn draw_motif_icon(
     renderer: &mut Renderer,
@@ -679,15 +711,15 @@ fn draw_motif_icon(
     } else {
         ColorGlyphs::Tinted
     };
+    let boxed = MotifBox::new(scale, theme.style, theme.padding);
     let MotifBox {
         thin,
         thick,
         line,
-        pad,
         around,
         label_h,
         ..
-    } = MotifBox::new(scale, theme.padding);
+    } = boxed;
     let icon_px = scale.px(ICON_SIZE);
     let image = Rect {
         x: layout.image_x,
@@ -695,7 +727,13 @@ fn draw_motif_icon(
         width: icon_px,
         height: icon_px,
     };
-    let raised = image.inset(-(pad + thin));
+    // The well's inside, around the image in its middle.
+    let inside = Rect {
+        x: image.x - boxed.image_x + boxed.inside.x,
+        y: image.y - boxed.image_y + boxed.inside.y,
+        ..boxed.inside
+    };
+    let raised = inside.inset(-thin);
     let well = raised.inset(-thin);
     let groove_y = well.bottom() + scale.px(2) + line;
     let label_y = groove_y + line;
@@ -1113,8 +1151,26 @@ impl Drop for DesktopSurface {
 
 #[cfg(test)]
 mod tests {
-    use super::{desktop_input_area, rgba_to_premultiplied_argb, ClientIcon, CLIENT_ICON_MAX_EDGE};
+    use super::{
+        desktop_input_area, regular_weight_font_query, rgba_to_premultiplied_argb, ClientIcon,
+        CLIENT_ICON_MAX_EDGE,
+    };
     use resvg::tiny_skia::{Color, Pixmap};
+
+    /// Icon labels drop the UI font's weight and slant, the IRIX style's
+    /// bold italic included, and keep the rest.
+    #[test]
+    fn icon_labels_are_regular_and_upright() {
+        assert_eq!(regular_weight_font_query(None), "sans:weight=regular");
+        assert_eq!(
+            regular_weight_font_query(Some("sans:bold:italic")),
+            "sans:weight=regular"
+        );
+        assert_eq!(
+            regular_weight_font_query(Some("Helvetica:slant=110:pixelsize=12:Oblique")),
+            "Helvetica:pixelsize=12:weight=regular"
+        );
+    }
 
     fn solid(size: u32, color: Color) -> Pixmap {
         let mut pixmap = Pixmap::new(size, size).unwrap();
