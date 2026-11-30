@@ -524,6 +524,8 @@ are:
 
 - a white arrow, and the pointing hand of Windows Help over links
 - the arrow with a question mark beside it, for help
+- the arrow with a plus or a small arrow in a box below it, for dropping a copy
+  or a link
 - black double-headed arrows for resizing, and four-headed ones for moving
 - an I-beam over text, on its side over vertical text, and a crosshair
 - an hourglass, and the arrow with a small hourglass beside it while a program
