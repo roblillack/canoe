@@ -90,6 +90,31 @@ const PROGRESS_BADGE: Art = Art {
     halo: false,
 };
 
+/// Where a click or a drop is not allowed.
+const NOT_ALLOWED: Art = Art {
+    rows: &[
+        "      #####",
+        "    #########",
+        "   ###########",
+        "  ####.....####",
+        " #####......####",
+        " ######......###",
+        "###..###......###",
+        "###...###.....###",
+        "###....###....###",
+        "###.....###...###",
+        "###......###..###",
+        " ###......######",
+        " ####......#####",
+        "  ####.....####",
+        "   ###########",
+        "    #########",
+        "      #####",
+    ],
+    hotspot: (8, 8),
+    halo: true,
+};
+
 /// Up and down; turned on its side for left and right.
 const SIZE_NS: Art = Art {
     rows: &[
@@ -270,11 +295,11 @@ enum Shape {
     Cross,
     Wait,
     Progress,
+    NotAllowed,
 }
 
 /// The shape drawn for cursor `name`, a CSS name or one of the older X11
-/// names. Windows 3.x had no help and no forbidden cursor, so those and
-/// anything else unknown get the arrow.
+/// names. Names without a shape of their own get the arrow.
 fn shape(name: &str) -> Shape {
     match name {
         "pointer" | "hand" | "hand1" | "hand2" | "pointing_hand" => Shape::Hand,
@@ -293,6 +318,9 @@ fn shape(name: &str) -> Shape {
         "crosshair" | "cell" | "cross" | "tcross" => Shape::Cross,
         "wait" | "watch" => Shape::Wait,
         "progress" | "left_ptr_watch" | "half-busy" => Shape::Progress,
+        "not-allowed" | "no-drop" | "dnd-no-drop" | "forbidden" | "crossed_circle" | "circle" => {
+            Shape::NotAllowed
+        }
         _ => Shape::Arrow,
     }
 }
@@ -311,6 +339,7 @@ fn bitmap(shape: Shape) -> &'static Bitmap {
         Shape::Cross => &const { Bitmap::from_art(&CROSS) },
         Shape::Wait => &const { Bitmap::from_art(&HOURGLASS) },
         Shape::Progress => &const { badged(&PROGRESS_BADGE, (13, 10)) },
+        Shape::NotAllowed => &const { Bitmap::from_art(&NOT_ALLOWED) },
     }
 }
 
@@ -341,6 +370,7 @@ mod tests {
         Shape::Cross,
         Shape::Wait,
         Shape::Progress,
+        Shape::NotAllowed,
     ];
 
     /// The arrow with a badge beside it.
@@ -357,6 +387,7 @@ mod tests {
         ("IBEAM", &IBEAM),
         ("CROSS", &CROSS),
         ("HOURGLASS", &HOURGLASS),
+        ("NOT_ALLOWED", &NOT_ALLOWED),
     ];
 
     #[test]
@@ -471,6 +502,8 @@ mod tests {
         assert_eq!(shape("text"), Shape::IBeam);
         assert_eq!(shape("wait"), Shape::Wait);
         assert_eq!(shape("progress"), Shape::Progress);
+        assert_eq!(shape("not-allowed"), Shape::NotAllowed);
+        assert_eq!(shape("dnd-no-drop"), Shape::NotAllowed);
     }
 
     #[test]
