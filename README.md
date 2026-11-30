@@ -513,9 +513,9 @@ cursor theme installed at all, Canoe draws its own cursors, the set described
 below, for every shape.
 
 For cursors to go with the rest of Canoe's looks, pick its built-in set in
-the style of Windows 3.x — a white arrow, black double-headed arrows for
-resizing, an I-beam, a crosshair and an hourglass, drawn as crisp pixels at
-any scale:
+the style of Windows 3.x — a white arrow, the pointing hand of Windows Help
+for links, black double-headed arrows for resizing, an I-beam, a crosshair
+and an hourglass, drawn as crisp pixels at any scale:
 
 ```toml
 xcursor_theme = "canoe-win3x"
