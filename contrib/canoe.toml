@@ -43,7 +43,8 @@
 # default: Canoe then uses XCURSOR_THEME/XCURSOR_SIZE from [env] or from its
 # own environment, falling back to the "default" theme at size 24. A theme
 # that is not installed (there is no "default" one on NixOS, for instance) is
-# replaced by one that is, Adwaita for choice.
+# replaced by one that is, Adwaita for choice. "canoe-win3x" picks Canoe's
+# built-in cursors in the style of Windows 3.x, for the cursors Canoe draws.
 #xcursor_theme = "Adwaita"
 #xcursor_size = 24
 

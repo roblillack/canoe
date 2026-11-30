@@ -514,6 +514,21 @@ installed at all, that built-in arrow is all Canoe can draw; install a theme
 (or name one with `xcursor_theme`) to get the shapes for resizing, text and
 links.
 
+For cursors to go with the rest of Canoe's looks, pick its built-in set in
+the style of Windows 3.x — a white arrow, black double-headed arrows for
+resizing, an I-beam, a crosshair and an hourglass, drawn as crisp pixels at
+any scale:
+
+```toml
+xcursor_theme = "canoe-win3x"
+```
+
+No theme has to be installed for it. It covers the cursors Canoe draws and
+those that programs ask for by name (the cursor-shape protocol). Programs
+that draw their own cursors can't load it, so Canoe does not hand the name on
+to them as `XCURSOR_THEME`; set that in the [`[env]`](#environment-variables)
+table for the theme they should use instead.
+
 A `SIGHUP` reload changes the cursors Canoe draws right away. Programs that are
 already running keep the theme they started with.
 

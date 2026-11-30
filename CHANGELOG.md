@@ -56,6 +56,9 @@ While pre-1.0, the minor version is bumped for breaking changes.
   The same effect occurs on the boundaries of one monitor to the next.
   The `edge_resistance` setting controls the resistance distance in pixels.
   Setting it to 0 turns edge resistance off entirely. (#119)
+- `xcursor_theme = "canoe-win3x"` picks cursors in the style of Windows 3.x
+  that Canoe draws itself. They stay crisp at any scale and need no cursor
+  theme installed. (#148)
 
 ### Changed
 

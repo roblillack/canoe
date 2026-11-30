@@ -89,7 +89,7 @@ fn activation_environment_argv(
     if let Some(x11_display) = effective("DISPLAY") {
         argv.push(format!("DISPLAY={x11_display}"));
     }
-    if let Some(ref name) = xcursor.name {
+    if let Some(name) = xcursor.exported_name() {
         argv.push(format!("XCURSOR_THEME={name}"));
     }
     if let Some(size) = xcursor.size {

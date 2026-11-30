@@ -114,7 +114,9 @@ const X11_DPI: i32 = 96;
 #[derive(Clone, Debug, PartialEq)]
 pub struct X11Settings {
     pub scale: i32,
-    pub cursor_theme: String,
+    /// `None` for Canoe's own cursors, which X11 programs could not load:
+    /// they then keep whatever theme they would pick themselves.
+    pub cursor_theme: Option<String>,
     /// At scale 1.
     pub cursor_size: u32,
 }
@@ -127,11 +129,12 @@ impl X11Settings {
     /// X resources, as `xrdb` sets them. Programs read them when they
     /// start: Xft fonts and Qt scale by `Xft.dpi`.
     fn resources(&self) -> Vec<(&'static str, String)> {
-        vec![
-            ("Xft.dpi", (X11_DPI * self.scale).to_string()),
-            ("Xcursor.theme", self.cursor_theme.clone()),
-            ("Xcursor.size", self.cursor_pixels().to_string()),
-        ]
+        let mut resources = vec![("Xft.dpi", (X11_DPI * self.scale).to_string())];
+        if let Some(theme) = &self.cursor_theme {
+            resources.push(("Xcursor.theme", theme.clone()));
+        }
+        resources.push(("Xcursor.size", self.cursor_pixels().to_string()));
+        resources
     }
 
     /// XSETTINGS, which GTK programs follow while they run. GTK scales its
@@ -139,22 +142,22 @@ impl X11Settings {
     /// `Gdk/UnscaledDPI`; `Xft/DPI` is the full DPI for everybody else.
     /// DPIs are in 1024ths.
     fn xsettings(&self) -> Vec<(String, Value)> {
-        vec![
+        let mut settings = vec![
             (
                 "Xft/DPI".into(),
                 Value::Integer(X11_DPI * 1024 * self.scale),
             ),
             ("Gdk/WindowScalingFactor".into(), Value::Integer(self.scale)),
             ("Gdk/UnscaledDPI".into(), Value::Integer(X11_DPI * 1024)),
-            (
-                "Gtk/CursorThemeName".into(),
-                Value::String(self.cursor_theme.clone()),
-            ),
-            (
-                "Gtk/CursorThemeSize".into(),
-                Value::Integer(self.cursor_pixels()),
-            ),
-        ]
+        ];
+        if let Some(theme) = &self.cursor_theme {
+            settings.push(("Gtk/CursorThemeName".into(), Value::String(theme.clone())));
+        }
+        settings.push((
+            "Gtk/CursorThemeSize".into(),
+            Value::Integer(self.cursor_pixels()),
+        ));
+        settings
     }
 }
 
@@ -356,7 +359,9 @@ impl State {
         };
         let settings = X11Settings {
             scale,
-            cursor_theme: self.cursor.name().to_string(),
+            cursor_theme: Some(self.cursor.name())
+                .filter(|&name| name != super::cursor::win3x::THEME)
+                .map(str::to_string),
             cursor_size: self.cursor.size(),
         };
         if self.x11_settings.as_ref() != Some(&settings) {
@@ -937,7 +942,7 @@ mod tests {
         let existing = "Xft.dpi:\t96\n*background:\tblack\n\nXcursor.size: 24\n";
         let settings = X11Settings {
             scale: 2,
-            cursor_theme: "Adwaita".into(),
+            cursor_theme: Some("Adwaita".into()),
             cursor_size: 24,
         };
         assert_eq!(
@@ -947,5 +952,22 @@ mod tests {
              Xcursor.theme:\tAdwaita\n\
              Xcursor.size:\t48\n"
         );
+    }
+
+    #[test]
+    fn canoes_own_cursors_are_not_named() {
+        let settings = X11Settings {
+            scale: 1,
+            cursor_theme: None,
+            cursor_size: 24,
+        };
+        assert!(settings
+            .resources()
+            .iter()
+            .all(|(name, _)| *name != "Xcursor.theme"));
+        assert!(settings
+            .xsettings()
+            .iter()
+            .all(|(name, _)| name != "Gtk/CursorThemeName"));
     }
 }

@@ -11,6 +11,8 @@ use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
 use smithay::utils::Transform;
 use xcursor::parser::{parse_xcursor, Image};
 
+pub mod win3x;
+
 /// One frame of a cursor, at a given scale.
 #[derive(Clone)]
 pub struct CursorFrame {
@@ -117,6 +119,9 @@ impl CursorTheme {
     /// for programs drawing at integer scale `scale` (X11 programs, which
     /// draw their own cursors).
     pub fn default_image(&self, scale: u32) -> Option<CursorImage> {
+        if self.name == win3x::THEME {
+            return Some(win3x::image("default", self.size * scale.max(1)));
+        }
         let target = (self.size * scale.max(1)) as i32;
         let theme = xcursor::CursorTheme::load(&self.name);
         let image = ["default", "left_ptr"].iter().find_map(|name| {
@@ -135,6 +140,10 @@ impl CursorTheme {
 
     fn load(&self, name: &str, scale: u32) -> Vec<CursorFrame> {
         let target = self.size * scale;
+        if self.name == win3x::THEME {
+            let (pixels, size, hotspot) = win3x::image(name, target);
+            return vec![CursorFrame::new(&pixels, size, hotspot, Duration::ZERO)];
+        }
         let theme = xcursor::CursorTheme::load(&self.name);
         for candidate in std::iter::once(name).chain(fallback_names(name).iter().copied()) {
             let Some(path) = theme.load_icon(candidate) else {
