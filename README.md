@@ -527,6 +527,8 @@ are:
 - the arrow with a plus or a small arrow in a box below it, for dropping a copy
   or a link
 - black double-headed arrows for resizing, and four-headed ones for moving
+- two bars with arrows pointing out, for moving a divider between columns or
+  rows
 - an I-beam over text, on its side over vertical text, and a crosshair
 - an hourglass, and the arrow with a small hourglass beside it while a program
   works in the background

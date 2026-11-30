@@ -291,6 +291,32 @@ const SIZE_NS: Art = Art {
     halo: true,
 };
 
+/// A divider between columns, moved left and right; turned on its side for
+/// one between rows.
+const SPLIT_WE: Art = Art {
+    rows: &[
+        "         # #",
+        "         # #",
+        "         # #",
+        "         # #",
+        "    #    # #    #",
+        "   ##    # #    ##",
+        "  ###    # #    ###",
+        " ####    # #    ####",
+        "########## ##########",
+        " ####    # #    ####",
+        "  ###    # #    ###",
+        "   ##    # #    ##",
+        "    #    # #    #",
+        "         # #",
+        "         # #",
+        "         # #",
+        "         # #",
+    ],
+    hotspot: (10, 8),
+    halo: true,
+};
+
 /// Top left to bottom right; mirrored for the other diagonal.
 const SIZE_NWSE: Art = Art {
     rows: &[
@@ -451,6 +477,8 @@ enum Shape {
     Alias,
     ZoomIn,
     ZoomOut,
+    ColResize,
+    RowResize,
 }
 
 /// The shape drawn for cursor `name`, a CSS name or one of the older X11
@@ -458,10 +486,12 @@ enum Shape {
 fn shape(name: &str) -> Shape {
     match name {
         "pointer" | "hand" | "hand1" | "hand2" | "pointing_hand" => Shape::Hand,
-        "n-resize" | "s-resize" | "ns-resize" | "row-resize" | "top_side" | "bottom_side"
+        "n-resize" | "s-resize" | "ns-resize" | "top_side" | "bottom_side"
         | "sb_v_double_arrow" => Shape::SizeNs,
-        "e-resize" | "w-resize" | "ew-resize" | "col-resize" | "left_side" | "right_side"
+        "e-resize" | "w-resize" | "ew-resize" | "left_side" | "right_side"
         | "sb_h_double_arrow" => Shape::SizeWe,
+        "col-resize" => Shape::ColResize,
+        "row-resize" => Shape::RowResize,
         "nw-resize" | "se-resize" | "nwse-resize" | "top_left_corner" | "bottom_right_corner" => {
             Shape::SizeNwse
         }
@@ -511,6 +541,8 @@ fn bitmap(shape: Shape) -> &'static Bitmap {
         Shape::Alias => &const { badged(&ALIAS_BADGE, (12, 14)) },
         Shape::ZoomIn => &const { Bitmap::from_art(&ZOOM_IN) },
         Shape::ZoomOut => &const { Bitmap::from_art(&ZOOM_OUT) },
+        Shape::ColResize => &const { Bitmap::from_art(&SPLIT_WE) },
+        Shape::RowResize => &const { Bitmap::from_art(&SPLIT_WE).transposed() },
     }
 }
 
@@ -550,6 +582,8 @@ mod tests {
         Shape::Alias,
         Shape::ZoomIn,
         Shape::ZoomOut,
+        Shape::ColResize,
+        Shape::RowResize,
     ];
 
     /// The arrow with a badge beside it.
@@ -566,6 +600,7 @@ mod tests {
         ("COPY_BADGE", &COPY_BADGE),
         ("ALIAS_BADGE", &ALIAS_BADGE),
         ("SIZE_NS", &SIZE_NS),
+        ("SPLIT_WE", &SPLIT_WE),
         ("SIZE_NWSE", &SIZE_NWSE),
         ("SIZE_ALL", &SIZE_ALL),
         ("IBEAM", &IBEAM),
@@ -666,6 +701,8 @@ mod tests {
             Shape::SizeWe,
             Shape::SizeNwse,
             Shape::SizeNesw,
+            Shape::ColResize,
+            Shape::RowResize,
         ] {
             let bitmap = bitmap(shape);
             // Turned by half a circle, a double-headed arrow is itself.
@@ -699,6 +736,8 @@ mod tests {
         assert_eq!(shape("alias"), Shape::Alias);
         assert_eq!(shape("zoom-in"), Shape::ZoomIn);
         assert_eq!(shape("zoom-out"), Shape::ZoomOut);
+        assert_eq!(shape("col-resize"), Shape::ColResize);
+        assert_eq!(shape("row-resize"), Shape::RowResize);
     }
 
     #[test]
