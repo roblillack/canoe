@@ -22,6 +22,32 @@ pub struct CursorFrame {
     pub delay: Duration,
 }
 
+impl CursorFrame {
+    /// A frame from pixels laid out as in a [`CursorImage`].
+    fn new(pixels: &[u8], size: (u16, u16), hotspot: (u16, u16), delay: Duration) -> Self {
+        let size = widen(size);
+        let buffer = MemoryRenderBuffer::from_slice(
+            pixels,
+            Fourcc::Argb8888,
+            size,
+            1,
+            Transform::Normal,
+            None,
+        );
+        Self {
+            buffer,
+            hotspot: widen(hotspot),
+            size,
+            delay,
+        }
+    }
+}
+
+/// `(x, y)` in the wider type [`CursorFrame`] keeps.
+fn widen((x, y): (u16, u16)) -> (i32, i32) {
+    (x.into(), y.into())
+}
+
 /// A cursor's pixels, size and hotspot. The pixels are premultiplied ARGB
 /// words in little endian, so their bytes run B, G, R, A, as in Xcursor
 /// files, in X11 and in ARGB8888 buffers.
@@ -178,23 +204,14 @@ fn pick_frames(images: &[Image], target: u32) -> Vec<CursorFrame> {
         .iter()
         .filter(|image| image.width == nearest.width && image.height == nearest.height)
         .map(|image| {
-            let size = (image.width as i32, image.height as i32);
             // Despite its name, pixels_rgba holds the bytes in the order of
-            // the file, which is the order an ARGB8888 buffer wants.
-            let buffer = MemoryRenderBuffer::from_slice(
+            // the file, which is the order a CursorImage has them in.
+            CursorFrame::new(
                 &image.pixels_rgba,
-                Fourcc::Argb8888,
-                size,
-                1,
-                Transform::Normal,
-                None,
-            );
-            CursorFrame {
-                buffer,
-                hotspot: (image.xhot as i32, image.yhot as i32),
-                size,
-                delay: Duration::from_millis(image.delay as u64),
-            }
+                (image.width as u16, image.height as u16),
+                (image.xhot as u16, image.yhot as u16),
+                Duration::from_millis(image.delay as u64),
+            )
         })
         .collect()
 }
