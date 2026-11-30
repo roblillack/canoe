@@ -10,6 +10,14 @@ While pre-1.0, the minor version is bumped for breaking changes.
 
 ## [Unreleased] - ReleaseDate
 
+### Fixed
+
+- Programs drawing on the GPU no longer flicker, as Chromium and Electron
+  programs did on NVIDIA. Canoe waits for a buffer to be drawn before showing
+  it: until the client's acquire point is signalled, for clients using explicit
+  sync (`linux-drm-syncobj-v1`, now offered where the GPU supports it), and
+  otherwise until the buffer's implicit fences are.
+
 ## [0.7.0] - 2026-12-04
 
 ### [A Canoe without a River](https://github.com/roblillack/canoe/discussions/83)
