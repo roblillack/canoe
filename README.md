@@ -532,6 +532,7 @@ are:
   works in the background
 - a slashed circle where something is not allowed
 - an open hand over what can be dragged, closed while dragging it
+- a magnifying glass with a plus or a minus, for zooming in or out
 
 No theme has to be installed for it. It covers the cursors Canoe draws and
 those that programs ask for by name (the cursor-shape protocol). Programs

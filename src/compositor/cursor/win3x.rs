@@ -214,6 +214,54 @@ const HELP_BADGE: Art = Art {
     halo: true,
 };
 
+/// A magnifying glass, for zooming in.
+const ZOOM_IN: Art = Art {
+    rows: &[
+        "    #####",
+        "  #########",
+        " ###.....###",
+        " ##...#...##",
+        "##....#....##",
+        "##....#....##",
+        "##.#######.##",
+        "##....#....##",
+        "##....#....##",
+        " ##...#...##",
+        " ###.....###",
+        "  ###########",
+        "    #####  ###",
+        "            ###",
+        "             ###",
+        "              ##",
+    ],
+    hotspot: (6, 6),
+    halo: true,
+};
+
+/// A magnifying glass, for zooming out.
+const ZOOM_OUT: Art = Art {
+    rows: &[
+        "    #####",
+        "  #########",
+        " ###.....###",
+        " ##.......##",
+        "##.........##",
+        "##.........##",
+        "##.#######.##",
+        "##.........##",
+        "##.........##",
+        " ##.......##",
+        " ###.....###",
+        "  ###########",
+        "    #####  ###",
+        "            ###",
+        "             ###",
+        "              ##",
+    ],
+    hotspot: (6, 6),
+    halo: true,
+};
+
 /// Up and down; turned on its side for left and right.
 const SIZE_NS: Art = Art {
     rows: &[
@@ -401,6 +449,8 @@ enum Shape {
     Help,
     Copy,
     Alias,
+    ZoomIn,
+    ZoomOut,
 }
 
 /// The shape drawn for cursor `name`, a CSS name or one of the older X11
@@ -424,6 +474,8 @@ fn shape(name: &str) -> Shape {
         "help" | "question_arrow" | "whats_this" | "left_ptr_help" => Shape::Help,
         "copy" | "dnd-copy" => Shape::Copy,
         "alias" | "dnd-link" | "link" => Shape::Alias,
+        "zoom-in" => Shape::ZoomIn,
+        "zoom-out" => Shape::ZoomOut,
         "text" | "xterm" => Shape::IBeam,
         "vertical-text" => Shape::VerticalIBeam,
         "crosshair" | "cell" | "cross" | "tcross" => Shape::Cross,
@@ -457,6 +509,8 @@ fn bitmap(shape: Shape) -> &'static Bitmap {
         Shape::Help => &const { badged(&HELP_BADGE, (12, 0)) },
         Shape::Copy => &const { badged(&COPY_BADGE, (12, 14)) },
         Shape::Alias => &const { badged(&ALIAS_BADGE, (12, 14)) },
+        Shape::ZoomIn => &const { Bitmap::from_art(&ZOOM_IN) },
+        Shape::ZoomOut => &const { Bitmap::from_art(&ZOOM_OUT) },
     }
 }
 
@@ -494,6 +548,8 @@ mod tests {
         Shape::Help,
         Shape::Copy,
         Shape::Alias,
+        Shape::ZoomIn,
+        Shape::ZoomOut,
     ];
 
     /// The arrow with a badge beside it.
@@ -516,6 +572,8 @@ mod tests {
         ("CROSS", &CROSS),
         ("HOURGLASS", &HOURGLASS),
         ("NOT_ALLOWED", &NOT_ALLOWED),
+        ("ZOOM_IN", &ZOOM_IN),
+        ("ZOOM_OUT", &ZOOM_OUT),
     ];
 
     #[test]
@@ -639,6 +697,8 @@ mod tests {
         assert_eq!(shape("help"), Shape::Help);
         assert_eq!(shape("dnd-copy"), Shape::Copy);
         assert_eq!(shape("alias"), Shape::Alias);
+        assert_eq!(shape("zoom-in"), Shape::ZoomIn);
+        assert_eq!(shape("zoom-out"), Shape::ZoomOut);
     }
 
     #[test]
