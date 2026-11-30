@@ -142,6 +142,29 @@ impl Bitmap {
         false
     }
 
+    /// This bitmap with `badge` drawn beneath it, the badge's top left corner
+    /// at `at`. The hotspot stays this bitmap's.
+    pub const fn with_badge(&self, badge: &Bitmap, at: (i32, i32)) -> Self {
+        let width = max(self.width, at.0 + badge.width);
+        let height = max(self.height, at.1 + badge.height);
+        let mut out = Self::clear(width, height, self.hotspot);
+        let mut y = 0;
+        while y < height {
+            let mut x = 0;
+            while x < width {
+                let mine = self.at(x, y);
+                let shown = match mine {
+                    Pixel::Clear => badge.at(x - at.0, y - at.1),
+                    _ => mine,
+                };
+                out.set(x, y, shown);
+                x += 1;
+            }
+            y += 1;
+        }
+        out
+    }
+
     /// Flipped over the diagonal from top left to bottom right.
     pub const fn transposed(&self) -> Self {
         let hotspot = (self.hotspot.1, self.hotspot.0);
@@ -221,6 +244,15 @@ impl Bitmap {
 /// The pixels left of, right of, above and below (`x`, `y`).
 pub(super) const fn neighbors(x: i32, y: i32) -> [(i32, i32); 4] {
     [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]
+}
+
+/// The larger of `a` and `b`, which `Ord::max` can't give at compile time.
+const fn max(a: i32, b: i32) -> i32 {
+    if a > b {
+        a
+    } else {
+        b
+    }
 }
 
 /// How many screen pixels each art pixel becomes, for art drawn for a cursor
