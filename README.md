@@ -524,7 +524,7 @@ are:
 
 - a white arrow, and the pointing hand of Windows Help over links
 - black double-headed arrows for resizing, and four-headed ones for moving
-- an I-beam over text and a crosshair
+- an I-beam over text, on its side over vertical text, and a crosshair
 - an hourglass, and the arrow with a small hourglass beside it while a program
   works in the background
 - a slashed circle where something is not allowed

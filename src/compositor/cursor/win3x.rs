@@ -337,6 +337,7 @@ enum Shape {
     SizeNesw,
     SizeAll,
     IBeam,
+    VerticalIBeam,
     Cross,
     Wait,
     Progress,
@@ -363,7 +364,8 @@ fn shape(name: &str) -> Shape {
         "all-scroll" | "all-resize" | "move" | "dnd-move" | "fleur" => Shape::SizeAll,
         "grab" | "openhand" => Shape::Grab,
         "grabbing" | "closedhand" => Shape::Grabbing,
-        "text" | "vertical-text" | "xterm" => Shape::IBeam,
+        "text" | "xterm" => Shape::IBeam,
+        "vertical-text" => Shape::VerticalIBeam,
         "crosshair" | "cell" | "cross" | "tcross" => Shape::Cross,
         "wait" | "watch" => Shape::Wait,
         "progress" | "left_ptr_watch" | "half-busy" => Shape::Progress,
@@ -385,6 +387,7 @@ fn bitmap(shape: Shape) -> &'static Bitmap {
         Shape::SizeNesw => &const { Bitmap::from_art(&SIZE_NWSE).mirrored() },
         Shape::SizeAll => &const { Bitmap::from_art(&SIZE_ALL) },
         Shape::IBeam => &const { Bitmap::from_art(&IBEAM) },
+        Shape::VerticalIBeam => &const { Bitmap::from_art(&IBEAM).transposed() },
         Shape::Cross => &const { Bitmap::from_art(&CROSS) },
         Shape::Wait => &const { Bitmap::from_art(&HOURGLASS) },
         Shape::Progress => &const { badged(&PROGRESS_BADGE, (13, 10)) },
@@ -418,6 +421,7 @@ mod tests {
         Shape::SizeNesw,
         Shape::SizeAll,
         Shape::IBeam,
+        Shape::VerticalIBeam,
         Shape::Cross,
         Shape::Wait,
         Shape::Progress,
@@ -555,6 +559,7 @@ mod tests {
         assert_eq!(shape("top_right_corner"), Shape::SizeNesw);
         assert_eq!(shape("sb_h_double_arrow"), Shape::SizeWe);
         assert_eq!(shape("text"), Shape::IBeam);
+        assert_eq!(shape("vertical-text"), Shape::VerticalIBeam);
         assert_eq!(shape("wait"), Shape::Wait);
         assert_eq!(shape("progress"), Shape::Progress);
         assert_eq!(shape("not-allowed"), Shape::NotAllowed);
