@@ -387,8 +387,12 @@ pub struct State {
     pub single_pixel_buffer_state: SinglePixelBufferState,
     pub idle_notifier_state: IdleNotifierState<State>,
     pub idle_inhibit_state: IdleInhibitManagerState,
-    /// The surfaces keeping the session from going idle.
-    pub idle_inhibitors: Vec<smithay::reexports::wayland_server::protocol::wl_surface::WlSurface>,
+    /// The surfaces keeping the session from going idle, with the hooks
+    /// that tell when they are destroyed.
+    pub idle_inhibitors: Vec<(
+        smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
+        smithay::wayland::compositor::HookId,
+    )>,
     pub pointer_constraints_state: PointerConstraintsState,
     pub relative_pointer_state: RelativePointerManagerState,
     pub screencopy_state: protocols::screencopy::ScreencopyManagerState,

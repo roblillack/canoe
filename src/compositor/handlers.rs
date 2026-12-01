@@ -1023,17 +1023,33 @@ impl IdleNotifierHandler for State {
 
 impl IdleInhibitHandler for State {
     fn inhibit(&mut self, surface: WlSurface) {
-        self.idle_inhibitors.push(surface);
+        // smithay only reports an inhibitor's end when the program destroys
+        // it, not when the program exits: watch the surface for that.
+        let hook = smithay::wayland::compositor::add_destruction_hook(
+            &surface,
+            |state: &mut State, surface: &WlSurface| state.end_idle_inhibitor(surface),
+        );
+        self.idle_inhibitors.push((surface, hook));
         self.idle_notifier_state.set_is_inhibited(true);
     }
 
-    // The session may go idle once no inhibitor is left, not as soon as
-    // any one goes away: a video player's can't end a presentation's.
     fn uninhibit(&mut self, surface: WlSurface) {
-        if let Some(at) = self.idle_inhibitors.iter().position(|s| *s == surface) {
-            self.idle_inhibitors.remove(at);
+        self.end_idle_inhibitor(&surface);
+    }
+}
+
+impl State {
+    /// The program holding off idling through `surface` stopped, or exited.
+    /// The session may go idle once no inhibitor is left, not as soon as
+    /// any one goes away: a video player's can't end a presentation's.
+    fn end_idle_inhibitor(&mut self, surface: &WlSurface) {
+        let Some(at) = self.idle_inhibitors.iter().position(|(s, _)| s == surface) else {
+            return;
+        };
+        let (surface, hook) = self.idle_inhibitors.remove(at);
+        if surface.is_alive() {
+            smithay::wayland::compositor::remove_destruction_hook(&surface, hook);
         }
-        self.idle_inhibitors.retain(|s| s.is_alive());
         let inhibited = !self.idle_inhibitors.is_empty();
         self.idle_notifier_state.set_is_inhibited(inhibited);
     }
