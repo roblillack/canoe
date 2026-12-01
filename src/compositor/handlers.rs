@@ -1009,6 +1009,7 @@ impl State {
         if let Some(managed) = self.outputs.iter_mut().find(|o| &o.output == output) {
             managed.lock_shown = managed.lock_queued;
         }
+        self.output_lit(output);
         self.lock_maybe_shown();
     }
 

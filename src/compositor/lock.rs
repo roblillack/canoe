@@ -125,11 +125,11 @@ impl State {
         let off: Vec<_> = self
             .outputs
             .iter()
-            .filter(|o| o.enabled && !o.powered)
+            .filter(|o| o.enabled && o.power.is_off())
             .map(|o| o.output.clone())
             .collect();
         for output in off {
-            self.set_output_power(&output, true);
+            self.turn_output_on(&output);
         }
         if !self.has_locker() {
             return;

@@ -111,6 +111,11 @@ impl Idle {
     pub fn is_idle(&self) -> bool {
         self.clock.idle
     }
+
+    /// Whether a program holds off idling.
+    pub fn inhibited(&self) -> bool {
+        !self.inhibitors.is_empty()
+    }
 }
 
 /// `idle_after` in seconds, unless it is 0, which never makes the session
@@ -222,6 +227,7 @@ impl IdleInhibitHandler for State {
         });
         self.idle.inhibitors.push((surface, hook));
         self.idle_inhibitors_changed();
+        self.idle_inhibitor_added();
     }
 
     fn uninhibit(&mut self, surface: WlSurface) {

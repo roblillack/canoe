@@ -415,6 +415,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.start_logind();
     }
 
+    // Turn the monitors off when idle; a canoe in a window leaves that to
+    // the desktop it runs in.
+    if args.backend != BackendKind::Winit {
+        state.start_display_power();
+    }
+
     state.run_wm();
     event_loop.run(None, &mut state, |state| {
         if !state.requests.is_empty() {

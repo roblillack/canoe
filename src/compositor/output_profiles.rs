@@ -537,7 +537,7 @@ impl State {
                 if let Some(transform) = setup.transform.filter(|t| t != "normal") {
                     details.push(format!("transform {transform}"));
                 }
-                if !o.powered {
+                if o.power.is_off() {
                     details.push("powered off".to_string());
                 }
             } else {

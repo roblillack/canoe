@@ -860,7 +860,7 @@ impl State {
             lock_surface: None,
             global: Some(global),
             bound: Vec::new(),
-            powered: true,
+            power: super::display_power::Power::On,
             redraw_needed: true,
             frame_pending: false,
             lock_queued: false,
@@ -870,6 +870,7 @@ impl State {
         self.output_changed(&output);
         self.announce_lids();
         self.queue_output_profile();
+        self.display_activity("a monitor connected");
     }
 
     pub fn remove_output(&mut self, output: &Output) {

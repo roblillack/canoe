@@ -1,0 +1,12 @@
+# A program starting to hold off idling turns the monitors back on, and
+# keeps them on while it does.
+devices
+spawn $WLTEST --app-id inhibit --title "idle inhibit" --idle-inhibit 5000 > $OUT/inhibit.log
+wait-toplevel inhibit 4000
+key a
+sleep 2600
+run wlopm > $OUT/01-idle.txt
+sleep 3000
+run wlopm > $OUT/02-inhibited.txt
+sleep 2600
+run wlopm > $OUT/03-still-inhibited.txt

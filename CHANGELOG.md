@@ -28,6 +28,12 @@ While pre-1.0, the minor version is bumped for breaking changes.
   3 seconds, on `loginctl lock-session`, and before the system sleeps, so waking
   never shows the desktop. logind's `LockedHint` follows the lock. A locker
   that dies is started again. `lock_cmd = []` means no locker. (#128)
+- Canoe turns the monitors off after `display_off_after` seconds without
+  input (5 minutes by default), and back on with the next input, which goes
+  nowhere itself. Programs holding off idling, and logind's `idle`
+  inhibitors, keep them on. Outputs turned off through
+  wlr-output-power-management (e.g. `wlopm`) stay off until turned on that
+  way.
 
 ### Changed
 
@@ -47,6 +53,9 @@ While pre-1.0, the minor version is bumped for breaking changes.
 - Maximized windows are no longer moved where they shouldn't be: one that
   maximizes itself while being dragged stays in place, and one of a fixed
   size can't be snapped or dragged away. (#126)
+- Only input from devices and virtual keyboards and pointers keeps the
+  session from going idle, not Canoe moving the pointer itself, e.g. to
+  refocus what is under it when a window closes.
 - A monitor turned off and on with its power button comes back in the mode
   it had, rather than its preferred one: many monitors look unplugged while
   off, and the kernel forgets their mode. A monitor without one to go back

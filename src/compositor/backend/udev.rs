@@ -355,6 +355,7 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
                     data.active = true;
                 }
                 reclaim_display(state);
+                state.display_activity("back on canoe's VT");
             }
         })?;
 
