@@ -1022,12 +1022,20 @@ impl IdleNotifierHandler for State {
 }
 
 impl IdleInhibitHandler for State {
-    fn inhibit(&mut self, _surface: WlSurface) {
+    fn inhibit(&mut self, surface: WlSurface) {
+        self.idle_inhibitors.push(surface);
         self.idle_notifier_state.set_is_inhibited(true);
     }
 
-    fn uninhibit(&mut self, _surface: WlSurface) {
-        self.idle_notifier_state.set_is_inhibited(false);
+    // The session may go idle once no inhibitor is left, not as soon as
+    // any one goes away: a video player's can't end a presentation's.
+    fn uninhibit(&mut self, surface: WlSurface) {
+        if let Some(at) = self.idle_inhibitors.iter().position(|s| *s == surface) {
+            self.idle_inhibitors.remove(at);
+        }
+        self.idle_inhibitors.retain(|s| s.is_alive());
+        let inhibited = !self.idle_inhibitors.is_empty();
+        self.idle_notifier_state.set_is_inhibited(inhibited);
     }
 }
 
