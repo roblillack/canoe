@@ -47,6 +47,11 @@ While pre-1.0, the minor version is bumped for breaking changes.
 - Maximized windows are no longer moved where they shouldn't be: one that
   maximizes itself while being dragged stays in place, and one of a fixed
   size can't be snapped or dragged away. (#126)
+- A monitor turned off and on with its power button comes back in the mode
+  it had, rather than its preferred one: many monitors look unplugged while
+  off, and the kernel forgets their mode. A monitor without one to go back
+  to gets its mode from the latest layout with it, at once rather than in a
+  second modeset once the layout is restored.
 
 ## [0.7.0] - 2026-12-04
 

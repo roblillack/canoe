@@ -877,6 +877,7 @@ impl State {
             return;
         };
         let managed = self.outputs.remove(index);
+        self.remember_output_mode(output);
         self.output_management_state.remove_head(output);
         self.output_power_state.output_removed(output);
         self.gamma_control_state.output_removed(output);

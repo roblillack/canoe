@@ -171,6 +171,11 @@ Monitors are recognized by make, model and serial number, so a layout follows
 a monitor to another port. Two identical monitors without serial numbers are
 told apart by their ports.
 
+A monitor that goes away and comes back, e.g. turned off and on with its
+power button, which many monitors make look like unplugging, comes back in
+the mode it had, rather than its preferred one. Failing that, it gets its
+mode from the latest layout with it.
+
 On a laptop the lid counts too: the laptop's panel with an external monitor
 and the lid open is another combination than with the lid closed, and each
 has its own layout. Until the lid closed has a layout of its own, the one for

@@ -225,7 +225,9 @@ monitors, and sets them up that way again when that combination comes back,
 e.g. when docking a laptop. Set them up once with any tool that speaks
 wlr-output-management, such as **wdisplays**(1) or **wlr-randr**(1). Monitors
 are recognized by make, model and serial number. On a laptop, whether the
-lid is closed counts as part of the combination.
+lid is closed counts as part of the combination. A monitor that goes away and
+comes back, e.g. turned off and on with its power button, comes back in the
+mode it had, or else its mode in the latest layout with it.
 
 Each combination can have a primary output: the one new windows open on when
 monitors come or go, and the one launchers and panels without an output of

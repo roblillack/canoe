@@ -645,13 +645,6 @@ fn connector_name(info: &connector::Info) -> String {
 
 fn connector_connected(state: &mut State, info: connector::Info, crtc: crtc::Handle) {
     let name = connector_name(&info);
-    let mode_index = info
-        .modes()
-        .iter()
-        .position(|mode| mode.mode_type().contains(ModeTypeFlags::PREFERRED))
-        .unwrap_or(0);
-    let drm_mode = info.modes()[mode_index];
-    let (width_mm, height_mm) = info.size().unwrap_or((0, 0));
     let identity = match state.backend {
         Backend::Udev(ref data) => edid::read(data.manager.device(), info.handle()),
         _ => None,
@@ -660,6 +653,23 @@ fn connector_connected(state: &mut State, info: connector::Info, crtc: crtc::Han
         Some(id) => (id.make, id.model, id.serial),
         None => ("Unknown".into(), name.clone(), None),
     };
+    // The mode this monitor had before, e.g. before it was turned off
+    // and on again, which the kernel forgets.
+    let monitor = output_profiles::identity_of(&name, &make, &model, serial.as_deref());
+    let modes: Vec<Mode> = info.modes().iter().map(|mode| Mode::from(*mode)).collect();
+    let remembered = state.remembered_mode(&monitor, &modes).and_then(|mode| {
+        info.modes()
+            .iter()
+            .find(|m| Mode::from(**m) == mode)
+            .copied()
+    });
+    let preferred = info
+        .modes()
+        .iter()
+        .position(|mode| mode.mode_type().contains(ModeTypeFlags::PREFERRED))
+        .map_or(info.modes()[0], |index| info.modes()[index]);
+    let drm_mode = remembered.unwrap_or(preferred);
+    let (width_mm, height_mm) = info.size().unwrap_or((0, 0));
     let output = Output::new(
         name.clone(),
         PhysicalProperties {
@@ -676,8 +686,8 @@ fn connector_connected(state: &mut State, info: connector::Info, crtc: crtc::Han
     for mode in info.modes() {
         output.add_mode(Mode::from(*mode));
     }
+    output.set_preferred(Mode::from(preferred));
     let mode = Mode::from(drm_mode);
-    output.set_preferred(mode);
     // Right of the outputs there are.
     let x = state
         .active_outputs()

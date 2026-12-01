@@ -149,7 +149,8 @@ impl State {
         if pointer.current_focus().as_ref() == Some(surface) {
             return;
         }
-        if let super::input::Hit::Client { surface: hit, .. } = self.hit_test(self.pointer_location) {
+        if let super::input::Hit::Client { surface: hit, .. } = self.hit_test(self.pointer_location)
+        {
             if &hit == surface {
                 self.refresh_pointer_focus();
             }

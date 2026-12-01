@@ -35,6 +35,7 @@
 //! keeps none unless `CANOE_OUTPUT_PROFILES` is set. With
 //! `remember_outputs = false` in canoe.toml nothing is saved or restored.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -95,7 +96,7 @@ pub fn identity(output: &Output) -> String {
     )
 }
 
-fn identity_of(connector: &str, make: &str, model: &str, serial: Option<&str>) -> String {
+pub fn identity_of(connector: &str, make: &str, model: &str, serial: Option<&str>) -> String {
     if make.is_empty() || make == "Unknown" {
         return connector.to_string();
     }
@@ -404,6 +405,8 @@ pub struct OutputProfiles {
     restore_queued: bool,
     /// The pointer was put on the outputs once they first settled.
     pointer_placed: bool,
+    /// The mode each monitor had when it last went away, by identity.
+    last_modes: HashMap<String, Mode>,
 }
 
 impl OutputProfiles {
@@ -454,6 +457,24 @@ impl OutputProfiles {
             lid: Some(lid.other()),
         };
         (self.find(&other).cloned(), true)
+    }
+
+    /// Of `modes`, the one the monitor `identity` had when it last went
+    /// away, or else its mode in the latest profile with it.
+    fn mode_for(&self, identity: &str, modes: &[Mode]) -> Option<Mode> {
+        if let Some(mode) = self.last_modes.get(identity) {
+            if modes.contains(mode) {
+                return Some(*mode);
+            }
+        }
+        let wanted = self
+            .store
+            .profiles
+            .iter()
+            .flat_map(|profile| &profile.outputs)
+            .filter(|setup| setup.name == identity)
+            .find_map(|setup| parse_mode(setup.mode.as_deref()?))?;
+        closest_mode(modes, wanted)
     }
 
     /// Keep `profile`, in place of the one for the same outputs, and save.
@@ -541,6 +562,27 @@ impl State {
     /// Whether profiles are saved and restored.
     fn remembering_outputs(&self) -> bool {
         self.output_profiles.path.is_some() && self.context.borrow().config.remember_outputs
+    }
+
+    /// The mode to set the monitor `identity` up with when it connects, of
+    /// `modes`: the one it had when it last went away, so turning it off and
+    /// on doesn't change it, or else its mode in the latest profile with
+    /// it. Choosing it right away saves a second modeset once the profile
+    /// is restored.
+    pub fn remembered_mode(&self, identity: &str, modes: &[Mode]) -> Option<Mode> {
+        if !self.remembering_outputs() {
+            return None;
+        }
+        self.output_profiles.mode_for(identity, modes)
+    }
+
+    /// `output` is going away: remember its mode for when it comes back.
+    pub fn remember_output_mode(&mut self, output: &Output) {
+        if let Some(mode) = output.current_mode() {
+            self.output_profiles
+                .last_modes
+                .insert(identity(output), mode);
+        }
     }
 
     /// Every connected output, enabled or not, with its profile name.
@@ -1199,5 +1241,42 @@ mod tests {
         broken.remember(profile(None));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "not [toml");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_monitor_comes_back_in_the_mode_it_had() {
+        let setup = |name: &str, mode: &str| OutputSetup {
+            name: name.into(),
+            enabled: true,
+            mode: Some(mode.into()),
+            position: None,
+            scale: None,
+            transform: None,
+        };
+        let modes = [mode(3840, 1600, 59994), mode(3840, 1600, 174971)];
+        let mut profiles = OutputProfiles::default();
+        assert_eq!(profiles.mode_for("A", &modes), None);
+
+        // The latest profile with the monitor, among others.
+        profiles.remember(Profile {
+            lid: None,
+            primary: None,
+            outputs: vec![setup("A", "3840x1600@59.994")],
+        });
+        profiles.remember(Profile {
+            lid: None,
+            primary: None,
+            outputs: vec![setup("A", "3840x1600@174.971"), setup("B", "1920x1080")],
+        });
+        assert_eq!(profiles.mode_for("A", &modes), Some(modes[1]));
+        assert_eq!(profiles.mode_for("B", &modes), None);
+
+        // The mode it had when it went away comes first, if it still has it.
+        profiles.last_modes.insert("A".into(), modes[0]);
+        assert_eq!(profiles.mode_for("A", &modes), Some(modes[0]));
+        profiles
+            .last_modes
+            .insert("A".into(), mode(1920, 1080, 60000));
+        assert_eq!(profiles.mode_for("A", &modes), Some(modes[1]));
     }
 }
