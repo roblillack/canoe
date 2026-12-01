@@ -863,6 +863,8 @@ impl State {
             powered: true,
             redraw_needed: true,
             frame_pending: false,
+            lock_queued: false,
+            lock_shown: false,
         });
         self.output_management_state.update::<State>();
         self.output_changed(&output);

@@ -993,6 +993,33 @@ impl SessionLockHandler for State {
 }
 
 impl State {
+    /// A frame for `output` is on its way to the screen.
+    pub fn frame_queued(&mut self, output: &Output) {
+        let locked = self.lock_state != LockState::Unlocked;
+        if let Some(managed) = self.outputs.iter_mut().find(|o| &o.output == output) {
+            managed.lock_queued = locked;
+        }
+    }
+
+    /// The frame last queued for `output` is on the screen.
+    pub fn frame_shown(&mut self, output: &Output) {
+        if let Some(managed) = self.outputs.iter_mut().find(|o| &o.output == output) {
+            managed.lock_shown = managed.lock_queued;
+        }
+        self.lock_maybe_shown();
+    }
+
+    /// Whether the session is locked and every output that is drawn shows
+    /// a frame drawn since, so nothing from behind the lock is on screen.
+    pub fn lock_on_screen(&self) -> bool {
+        self.lock_state == LockState::Locked
+            && self
+                .outputs
+                .iter()
+                .filter(|o| o.displayed())
+                .all(|o| o.lock_shown)
+    }
+
     fn check_lock_complete(&mut self) {
         if self.lock_state != LockState::Locking {
             return;

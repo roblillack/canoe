@@ -286,6 +286,11 @@ pub struct ManagedOutput {
     pub powered: bool,
     pub redraw_needed: bool,
     pub frame_pending: bool,
+    /// The frame last queued was drawn while the session was locked.
+    pub lock_queued: bool,
+    /// The frame on screen was drawn while the session was locked, so it
+    /// shows nothing from behind the lock.
+    pub lock_shown: bool,
 }
 
 impl ManagedOutput {
