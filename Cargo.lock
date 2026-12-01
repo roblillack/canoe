@@ -363,6 +363,7 @@ dependencies = [
  "bitflags 2.10.0",
  "freetype",
  "futures-channel",
+ "futures-util",
  "memmap2",
  "nix",
  "regex",

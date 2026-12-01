@@ -128,6 +128,9 @@ pub struct Context {
     /// inside a manage sequence, and recreating the binding objects also needs
     /// the Wayland queue handle that only the dispatch layer has.
     pending_rebind_xkb: bool,
+    /// Set by the lock binding: the compositor starts the locker (see
+    /// `State::start_locker`), which knows whether one has the session.
+    pending_lock: bool,
 
     // Runtime state
     pub running: bool,
@@ -223,6 +226,7 @@ impl Context {
             skip_config,
             pending_reapply_rules: false,
             pending_rebind_xkb: false,
+            pending_lock: false,
 
             running: true,
             session_locked: false,
@@ -564,6 +568,11 @@ impl Context {
         std::mem::take(&mut self.pending_rebind_xkb)
     }
 
+    /// Take (and clear) the request to lock the screen from the lock binding.
+    pub fn take_pending_lock(&mut self) -> bool {
+        std::mem::take(&mut self.pending_lock)
+    }
+
     /// Remove a seat from context
     #[allow(dead_code)] // the compositor has a single, permanent seat
     pub fn destroy_seat(&mut self, seat_id: SeatId) {
@@ -840,7 +849,7 @@ impl Context {
                 self.spawn(&self.config.terminal_cmd);
             }
             Action::SpawnLock => {
-                self.spawn(&self.config.lock_cmd);
+                self.pending_lock = true;
             }
             Action::FocusIter { direction } => {
                 self.focus_iter(direction);

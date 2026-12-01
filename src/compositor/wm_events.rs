@@ -123,6 +123,10 @@ impl State {
         if self.context.borrow_mut().take_pending_rebind_xkb() {
             reregister_xkb_bindings(self);
         }
+        if self.context.borrow_mut().take_pending_lock() {
+            // Nothing to tell anyone when it is locked already.
+            let _ = self.start_locker();
+        }
         // If in icon focus mode, validate that the selected icon still exists
         {
             let mut context = self.context.borrow_mut();

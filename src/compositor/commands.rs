@@ -3,7 +3,7 @@
 //! answered with what to print, or with what went wrong.
 
 use super::protocols::primary_output::PrimaryOutputHandler;
-use super::{LockState, State};
+use super::State;
 
 /// A command, as understood from its arguments.
 #[derive(Debug, PartialEq, Eq)]
@@ -70,11 +70,7 @@ fn reload(state: &mut State) -> Result<String, String> {
 }
 
 fn lock(state: &mut State) -> Result<String, String> {
-    if !matches!(state.lock_state, LockState::Unlocked) {
-        return Err("the screen is already locked".to_string());
-    }
-    let context = state.context.borrow();
-    context.spawn(&context.config.lock_cmd);
+    state.start_locker()?;
     Ok(String::new())
 }
 
