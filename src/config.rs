@@ -1133,6 +1133,31 @@ fn rules_from_file(rules: Vec<RuleFile>) -> Vec<Rule> {
         .collect()
 }
 
+/// Whether the configuration file parses: `Err` names the file and what is
+/// wrong with it. [`load_config`] quietly falls back to the defaults on such
+/// errors, so check first where they can be reported. A missing file is fine.
+pub fn check_config_file(skip_config: bool) -> Result<(), String> {
+    if skip_config {
+        return Ok(());
+    }
+    match config_path() {
+        Some(path) => check_config_at(&path),
+        None => Ok(()),
+    }
+}
+
+/// [`check_config_file`] for the file at `path`.
+fn check_config_at(path: &std::path::Path) -> Result<(), String> {
+    let contents = match std::fs::read_to_string(path) {
+        Ok(contents) => contents,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
+    toml::from_str::<FileConfig>(&contents)
+        .map(|_| ())
+        .map_err(|e| format!("{}: {}", path.display(), e.to_string().trim_end()))
+}
+
 /// Load config from ~/.config/canoe/canoe.toml and apply overrides to defaults.
 ///
 /// When `skip_config` is true the file is never read and the built-in defaults
@@ -1838,6 +1863,38 @@ mod tests {
         assert_eq!(found, ["Adwaita", "Zebra", "breeze_cursors"]);
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_check_config_reports_errors() {
+        let dir = std::env::temp_dir().join(format!("canoe-check-config-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("canoe.toml");
+
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(check_config_at(&path), Ok(()), "a missing file is fine");
+
+        std::fs::write(
+            &path,
+            "lock_cmd = \"swaylock -f\"\n[keyboard]\nrepeat_rate = 30\n",
+        )
+        .unwrap();
+        assert_eq!(check_config_at(&path), Ok(()));
+
+        // Unknown keys at the top level are tolerated.
+        std::fs::write(&path, "no_such_setting = true\n").unwrap();
+        assert_eq!(check_config_at(&path), Ok(()));
+
+        std::fs::write(&path, "lock_cmd = \"swaylock\n").unwrap();
+        let err = check_config_at(&path).unwrap_err();
+        assert!(err.starts_with(&format!("{}: ", path.display())), "{err}");
+
+        std::fs::write(&path, "[keyboard]\nrepeat_rate = \"fast\"\n").unwrap();
+        let err = check_config_at(&path).unwrap_err();
+        assert!(err.contains("repeat_rate"), "{err}");
+        assert!(!err.ends_with('\n'), "{err:?}");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
