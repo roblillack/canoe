@@ -352,6 +352,19 @@ With more than one layout, switch between them with an XKB option such
 as \f[B]grp:alt_shift_toggle\f[R], or with a hotkey.
 Shortcuts and hotkeys name Latin keys and keep working while a layout
 without them is active.
+.SS [mouse], [touchpad]
+Pointer acceleration, as libinput offers it: \f[B][mouse]\f[R] for mice,
+trackballs and trackpoints, \f[B][touchpad]\f[R] for touchpads.
+What is left out stays as libinput sets it up for each device.
+.TP
+\f[B]accel_profile\f[R]
+\f[B]\(lqadaptive\(rq\f[R]: the faster the device moves, the farther the
+pointer goes.
+\f[B]\(lqflat\(rq\f[R]: it goes as far for each movement whatever the
+speed.
+.TP
+\f[B]accel_speed\f[R]
+From \-1 (slowest) to 1 (fastest); 0 is the device\(cqs default.
 .SS [hotkeys]
 Key chords that run commands.
 Each key is a \f[B]+\f[R]\-separated chord, modifiers first; each value

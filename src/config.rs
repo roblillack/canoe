@@ -295,6 +295,10 @@ pub struct Config {
     pub window_list_scope: WindowListScope,
 
     pub keyboard: KeyboardConfig,
+    /// Pointer acceleration of mice, trackballs and trackpoints.
+    pub mouse: PointerConfig,
+    /// Pointer acceleration of touchpads.
+    pub touchpad: PointerConfig,
     pub scroll_factor: f64,
     pub sloppy_focus: bool,
 
@@ -381,6 +385,36 @@ impl KeyboardConfig {
     }
 }
 
+/// libinput's pointer acceleration profiles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AccelProfile {
+    /// The faster the pointing device moves, the farther the pointer goes.
+    Adaptive,
+    /// The pointer goes as far for each movement whatever its speed, by a
+    /// constant factor that `accel_speed` sets.
+    Flat,
+}
+
+/// How a kind of pointing device moves the pointer. What is unset is left
+/// to libinput, which picks a default for each device.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct PointerConfig {
+    pub accel_profile: Option<AccelProfile>,
+    /// From -1 (slowest) through 0 (the device's default) to 1 (fastest).
+    pub accel_speed: Option<f64>,
+}
+
+impl PointerConfig {
+    fn apply(&mut self, file: PointerConfigFile) {
+        self.accel_profile = file.accel_profile;
+        self.accel_speed = file
+            .accel_speed
+            .filter(|speed| speed.is_finite())
+            .map(|speed| speed.clamp(-1.0, 1.0));
+    }
+}
+
 /// Which keyboard layout to switch to, among those of the keymap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LayoutSwitch {
@@ -430,6 +464,8 @@ impl Default for Config {
             window_list_scope: WindowListScope::default(),
 
             keyboard: KeyboardConfig::default(),
+            mouse: PointerConfig::default(),
+            touchpad: PointerConfig::default(),
             scroll_factor: 1.0,
             sloppy_focus: false,
 
@@ -627,6 +663,8 @@ struct FileConfig {
     startup_cmds: Option<Vec<StringOrVec>>,
     update_activation_environment: Option<bool>,
     keyboard: Option<KeyboardConfigFile>,
+    mouse: Option<PointerConfigFile>,
+    touchpad: Option<PointerConfigFile>,
     ui: Option<UiConfigFile>,
     rules: Option<Vec<RuleFile>>,
     /// Map of key chord (e.g. `"Super+I"`) to the command it spawns or the
@@ -643,6 +681,12 @@ struct KeyboardConfigFile {
     options: Option<String>,
     repeat_rate: Option<i32>,
     repeat_delay: Option<i32>,
+}
+
+#[derive(Debug, Deserialize)]
+struct PointerConfigFile {
+    accel_profile: Option<AccelProfile>,
+    accel_speed: Option<f64>,
 }
 
 /// What a hotkey does: a command, or one of the actions below.
@@ -1240,6 +1284,12 @@ impl Config {
         if let Some(keyboard) = file.keyboard {
             self.keyboard.apply(keyboard);
         }
+        if let Some(mouse) = file.mouse {
+            self.mouse.apply(mouse);
+        }
+        if let Some(touchpad) = file.touchpad {
+            self.touchpad.apply(touchpad);
+        }
         if let Some(ui) = file.ui {
             self.ui.apply(ui);
         }
@@ -1488,9 +1538,16 @@ mod tests {
         assert_eq!(config.remember_outputs, defaults.remember_outputs);
         assert_eq!(
             (config.keyboard.repeat_rate, config.keyboard.repeat_delay),
-            (defaults.keyboard.repeat_rate, defaults.keyboard.repeat_delay)
+            (
+                defaults.keyboard.repeat_rate,
+                defaults.keyboard.repeat_delay
+            )
         );
         assert!(config.keyboard.layout.is_some());
+        // Pointer acceleration is libinput's by default, so the sample shows
+        // examples.
+        assert!(config.mouse.accel_profile.is_some());
+        assert!(config.touchpad.accel_profile.is_some());
 
         // The sample spells out the values that UiConfig leaves as `None` and
         // derives at runtime.
@@ -1775,6 +1832,52 @@ mod tests {
         assert!(other.same_keymap(&KeyboardConfig::default()));
         other.layout = Some("de".to_string());
         assert!(!other.same_keymap(&KeyboardConfig::default()));
+    }
+
+    #[test]
+    fn test_pointer_config() {
+        let parse = |contents: &str| {
+            let mut config = Config::default();
+            config.apply(toml::from_str(contents).expect("parse config"));
+            (config.mouse, config.touchpad)
+        };
+
+        let unset = PointerConfig::default();
+        assert_eq!(parse(""), (unset, unset));
+        assert_eq!(parse("[mouse]\n[touchpad]\n"), (unset, unset));
+
+        let (mouse, touchpad) = parse(
+            r#"
+            [mouse]
+            accel_profile = "flat"
+            accel_speed = -0.5
+
+            [touchpad]
+            accel_profile = "adaptive"
+            "#,
+        );
+        assert_eq!(
+            mouse,
+            PointerConfig {
+                accel_profile: Some(AccelProfile::Flat),
+                accel_speed: Some(-0.5),
+            }
+        );
+        assert_eq!(
+            touchpad,
+            PointerConfig {
+                accel_profile: Some(AccelProfile::Adaptive),
+                accel_speed: None,
+            }
+        );
+
+        // Speeds beyond libinput's range are as far as it goes.
+        let (mouse, touchpad) = parse("[mouse]\naccel_speed = 3\n[touchpad]\naccel_speed = -2.0\n");
+        assert_eq!(mouse.accel_speed, Some(1.0));
+        assert_eq!(touchpad.accel_speed, Some(-1.0));
+
+        // Unknown profiles are errors.
+        assert!(toml::from_str::<FileConfig>("[mouse]\naccel_profile = \"custom\"\n").is_err());
     }
 
     #[test]

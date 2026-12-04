@@ -98,6 +98,7 @@ impl State {
     pub fn reload_config(&mut self) {
         self.context.borrow_mut().reload_config();
         self.apply_keyboard_config();
+        self.apply_pointer_config();
         self.apply_sway_emulation();
         self.apply_kwin_emulation();
         self.update_x11_settings();
