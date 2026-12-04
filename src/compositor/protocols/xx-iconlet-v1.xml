@@ -215,7 +215,7 @@
       <description summary="the user selected the icon">
         The user selected the icon, for example by clicking it once, or by
         moving to it among the desktop's icons with the keyboard. The
-        client may show that, for example by having the icon look up.
+        client may show that, for example by updating the icon.
 
         Only sent while the icon is shown (after icon_geometry); deselected
         ends it.
