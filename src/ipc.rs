@@ -21,7 +21,7 @@ use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::canoe::share_picker::ShareRequestId;
@@ -271,7 +271,13 @@ fn parse_request(id: ShareRequestId, buf: &[u8]) -> Option<Request> {
 /// Send `header` and `body` to the running canoe and return its answer.
 fn exchange(header: &str, body: &str) -> Result<String, String> {
     let path = socket_path().ok_or("XDG_RUNTIME_DIR is not set; cannot reach the running canoe")?;
-    let mut stream = UnixStream::connect(&path).map_err(|e| {
+    exchange_at(&path, header, body)
+}
+
+/// Send `header` and `body` to the canoe listening at `path` and return its
+/// answer.
+fn exchange_at(path: &Path, header: &str, body: &str) -> Result<String, String> {
+    let mut stream = UnixStream::connect(path).map_err(|e| {
         let display = std::env::var("WAYLAND_DISPLAY").unwrap_or_else(|_| "wayland-0".into());
         format!(
             "cannot reach a canoe on WAYLAND_DISPLAY={display} at {}: {e}",
@@ -349,35 +355,40 @@ pub fn run_command(args: Vec<String>) -> i32 {
             return 1;
         }
     };
-    let (status, text) = answer.split_once('\n').unwrap_or((&answer, ""));
+    match interpret_answer(&args, &answer) {
+        Ok(text) => {
+            print!("{text}");
+            0
+        }
+        Err(text) => {
+            eprint!("canoe: {text}");
+            1
+        }
+    }
+}
+
+/// What to print for `answer`, the running canoe's answer to the command
+/// `args`: `Ok` for standard output, `Err` for standard error.
+fn interpret_answer(args: &[String], answer: &str) -> Result<String, String> {
+    let (status, text) = answer.split_once('\n').unwrap_or((answer, ""));
     match status {
         "ok" if args == ["version"] => {
             // Not necessarily this binary's version, after an upgrade.
             let running = text.trim_end();
-            let this = format!("canoe {}", env!("CARGO_PKG_VERSION"));
-            if running == this {
-                println!("{running}");
+            let this = env!("CARGO_PKG_VERSION");
+            if running == format!("canoe {this}") {
+                Ok(format!("{running}\n"))
             } else {
-                println!("{running} (this binary: {})", env!("CARGO_PKG_VERSION"));
+                Ok(format!("{running} (this binary: {this})\n"))
             }
-            0
         }
-        "ok" => {
-            print!("{text}");
-            0
-        }
-        "error" => {
-            eprint!("canoe: {text}");
-            1
-        }
+        "ok" => Ok(text.to_string()),
+        "error" => Err(text.to_string()),
         // A canoe from before these commands drops the request unanswered.
-        _ => {
-            eprintln!(
-                "canoe: the running canoe doesn't know `canoe {}`; is it older than this one?",
-                args[0]
-            );
-            1
-        }
+        _ => Err(format!(
+            "the running canoe doesn't know `canoe {}`; is it older than this one?\n",
+            args[0]
+        )),
     }
 }
 
@@ -444,5 +455,120 @@ mod tests {
         assert!(UnixStream::connect(&path).is_ok());
         drop(replacement);
         assert!(!path.exists());
+    }
+
+    fn test_socket(name: &str) -> PathBuf {
+        let path =
+            std::env::temp_dir().join(format!("canoe-ipc-test-{name}-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        path
+    }
+
+    /// Ask the server at `path` from another thread, as `canoe` would.
+    fn ask(
+        path: &Path,
+        header: &'static str,
+        body: &'static str,
+    ) -> std::thread::JoinHandle<Result<String, String>> {
+        let path = path.to_path_buf();
+        std::thread::spawn(move || exchange_at(&path, header, body))
+    }
+
+    /// Dispatch until a request has arrived in full.
+    fn next_request(server: &mut Server) -> Request {
+        for _ in 0..500 {
+            if let Some(request) = server.dispatch(&[]).0.pop() {
+                return request;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        panic!("no request arrived");
+    }
+
+    fn words(words: &[&str]) -> Vec<String> {
+        words.iter().map(|w| w.to_string()).collect()
+    }
+
+    #[test]
+    fn answers_commands() {
+        let path = test_socket("commands");
+        let mut server = Server::bind_at(path.clone()).unwrap();
+
+        let client = ask(&path, COMMAND_HEADER, "outputs\nlist");
+        let Request::Command(request) = next_request(&mut server) else {
+            panic!("not a command");
+        };
+        assert_eq!(request.args, ["outputs", "list"]);
+        // More than fits the socket's buffer: it goes out as the client
+        // reads it.
+        let text = "DP-1: 1920x1080@60.000, at 0,0\n".repeat(20_000);
+        server.reply_command(request.id, Ok(text.clone()));
+        assert_eq!(client.join().unwrap(), Ok(format!("ok\n{text}")));
+
+        let client = ask(&path, COMMAND_HEADER, "outputs\nprimary\nHDMI-A-1");
+        let Request::Command(request) = next_request(&mut server) else {
+            panic!("not a command");
+        };
+        server.reply_command(request.id, Err("there is no output HDMI-A-1".into()));
+        assert_eq!(
+            client.join().unwrap(),
+            Ok("error\nthere is no output HDMI-A-1\n".to_string())
+        );
+        assert!(!server.has_connections());
+    }
+
+    #[test]
+    fn drops_requests_it_does_not_understand() {
+        let path = test_socket("unknown");
+        let mut server = Server::bind_at(path.clone()).unwrap();
+
+        // What an older canoe does with a newer command.
+        let client = ask(&path, "canoe-command 2", "version");
+        for _ in 0..500 {
+            if client.is_finished() {
+                break;
+            }
+            assert!(server.dispatch(&[]).0.is_empty());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let answer = client.join().unwrap().unwrap();
+        assert_eq!(answer, "");
+        assert!(!server.has_connections());
+        assert_eq!(
+            interpret_answer(&words(&["version"]), &answer),
+            Err(
+                "the running canoe doesn't know `canoe version`; is it older than this one?\n"
+                    .to_string()
+            )
+        );
+    }
+
+    #[test]
+    fn interprets_answers() {
+        assert_eq!(
+            interpret_answer(&words(&["outputs"]), "ok\nDP-1: disabled\n"),
+            Ok("DP-1: disabled\n".to_string())
+        );
+        assert_eq!(
+            interpret_answer(&words(&["quit"]), "ok\n"),
+            Ok(String::new())
+        );
+        assert_eq!(
+            interpret_answer(&words(&["reload"]), "error\ncanoe.toml: bad\n"),
+            Err("canoe.toml: bad\n".to_string())
+        );
+    }
+
+    #[test]
+    fn names_both_versions_when_they_differ() {
+        let this = env!("CARGO_PKG_VERSION");
+        assert_eq!(
+            interpret_answer(&words(&["version"]), &format!("ok\ncanoe {this}\n")),
+            Ok(format!("canoe {this}\n"))
+        );
+        assert_eq!(
+            interpret_answer(&words(&["version"]), "ok\ncanoe 0.6.0\n"),
+            Ok(format!("canoe 0.6.0 (this binary: {this})\n"))
+        );
     }
 }

@@ -5,30 +5,55 @@
 use super::protocols::primary_output::PrimaryOutputHandler;
 use super::{LockState, State};
 
-/// Run the command `args` (e.g. `["outputs", "primary", "eDP-1"]`).
-pub fn run(state: &mut State, args: &[String]) -> Result<String, String> {
+/// A command, as understood from its arguments.
+#[derive(Debug, PartialEq, Eq)]
+enum Command {
+    Version,
+    Reload,
+    Lock,
+    Quit,
+    Outputs,
+    PrimaryOutput,
+    SetPrimaryOutput(String),
+}
+
+/// Understand the arguments `args` (e.g. `["outputs", "primary", "eDP-1"]`).
+fn parse(args: &[String]) -> Result<Command, String> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
-        ["version"] => Ok(format!("canoe {}", env!("CARGO_PKG_VERSION"))),
-        ["reload"] => reload(state),
-        ["lock"] => lock(state),
-        ["quit"] => {
-            // The answer goes out before the loop gets to stop.
-            state.loop_signal.stop();
-            Ok(String::new())
-        }
-        ["outputs"] | ["outputs", "list"] => Ok(state.describe_outputs()),
-        ["outputs", "primary"] => state
-            .primary_output_state
-            .primary()
-            .map(|name| format!("{name}\n"))
-            .ok_or_else(|| "no output is primary".to_string()),
-        ["outputs", "primary", name] => set_primary_output(state, name),
+        ["version"] => Ok(Command::Version),
+        ["reload"] => Ok(Command::Reload),
+        ["lock"] => Ok(Command::Lock),
+        ["quit"] => Ok(Command::Quit),
+        ["outputs"] | ["outputs", "list"] => Ok(Command::Outputs),
+        ["outputs", "primary"] => Ok(Command::PrimaryOutput),
+        ["outputs", "primary", name] => Ok(Command::SetPrimaryOutput(name.to_string())),
         [] => Err("no command given; see `canoe --help`".to_string()),
         _ => Err(format!(
             "unknown command `{}`; see `canoe --help`",
             args.join(" ")
         )),
+    }
+}
+
+/// Run the command `args` (e.g. `["outputs", "primary", "eDP-1"]`).
+pub fn run(state: &mut State, args: &[String]) -> Result<String, String> {
+    match parse(args)? {
+        Command::Version => Ok(format!("canoe {}", env!("CARGO_PKG_VERSION"))),
+        Command::Reload => reload(state),
+        Command::Lock => lock(state),
+        Command::Quit => {
+            // The answer goes out before the loop gets to stop.
+            state.loop_signal.stop();
+            Ok(String::new())
+        }
+        Command::Outputs => Ok(state.describe_outputs()),
+        Command::PrimaryOutput => state
+            .primary_output_state
+            .primary()
+            .map(|name| format!("{name}\n"))
+            .ok_or_else(|| "no output is primary".to_string()),
+        Command::SetPrimaryOutput(name) => set_primary_output(state, &name),
     }
 }
 
@@ -77,5 +102,50 @@ impl State {
         self.apply_kwin_emulation();
         self.update_x11_settings();
         self.schedule_wm();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse_words(words: &[&str]) -> Result<Command, String> {
+        let args: Vec<String> = words.iter().map(|w| w.to_string()).collect();
+        parse(&args)
+    }
+
+    #[test]
+    fn parses_commands() {
+        assert_eq!(parse_words(&["version"]), Ok(Command::Version));
+        assert_eq!(parse_words(&["reload"]), Ok(Command::Reload));
+        assert_eq!(parse_words(&["lock"]), Ok(Command::Lock));
+        assert_eq!(parse_words(&["quit"]), Ok(Command::Quit));
+        assert_eq!(parse_words(&["outputs"]), Ok(Command::Outputs));
+        assert_eq!(parse_words(&["outputs", "list"]), Ok(Command::Outputs));
+        assert_eq!(
+            parse_words(&["outputs", "primary"]),
+            Ok(Command::PrimaryOutput)
+        );
+        assert_eq!(
+            parse_words(&["outputs", "primary", "eDP-1"]),
+            Ok(Command::SetPrimaryOutput("eDP-1".to_string()))
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_commands() {
+        assert_eq!(
+            parse_words(&[]),
+            Err("no command given; see `canoe --help`".to_string())
+        );
+        assert_eq!(
+            parse_words(&["frobnicate", "now"]),
+            Err("unknown command `frobnicate now`; see `canoe --help`".to_string())
+        );
+        // Extra arguments aren't ignored.
+        assert!(parse_words(&["reload", "now"]).is_err());
+        assert!(parse_words(&["outputs", "list", "all"]).is_err());
+        assert!(parse_words(&["outputs", "primary", "DP-1", "DP-2"]).is_err());
+        assert!(parse_words(&["outputs", "secondary"]).is_err());
     }
 }
