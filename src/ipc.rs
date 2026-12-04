@@ -17,6 +17,7 @@
 //!   given followed by a line break. The answer's first line is `ok` or
 //!   `error`; the rest is the output or what went wrong.
 
+use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::fs::PermissionsExt;
@@ -33,14 +34,37 @@ const COMMAND_HEADER: &str = "canoe-command 1";
 /// Requests larger than this are dropped.
 const MAX_REQUEST: usize = 1 << 20;
 
-/// The socket the canoe on `$WAYLAND_DISPLAY` listens on.
-fn socket_path() -> Option<PathBuf> {
-    let runtime_dir = std::env::var_os("XDG_RUNTIME_DIR")?;
-    let display = std::env::var_os("WAYLAND_DISPLAY").unwrap_or_else(|| "wayland-0".into());
+/// The socket the canoe on `$WAYLAND_DISPLAY` listens on, or which of the
+/// two variables is in the way.
+fn socket_path() -> Result<PathBuf, String> {
+    socket_path_for(
+        std::env::var_os("XDG_RUNTIME_DIR"),
+        std::env::var_os("WAYLAND_DISPLAY"),
+    )
+}
+
+/// [`socket_path`] for these values of `XDG_RUNTIME_DIR` and
+/// `WAYLAND_DISPLAY`.
+fn socket_path_for(
+    runtime_dir: Option<OsString>,
+    display: Option<OsString>,
+) -> Result<PathBuf, String> {
+    let runtime_dir = runtime_dir
+        .filter(|dir| !dir.is_empty())
+        .ok_or("XDG_RUNTIME_DIR is not set")?;
+    let display = display.unwrap_or_else(|| "wayland-0".into());
     // WAYLAND_DISPLAY may be an absolute path; only its last part names it.
-    let display = PathBuf::from(display);
-    let display = display.file_name()?.to_string_lossy().into_owned();
-    Some(PathBuf::from(runtime_dir).join(format!("canoe-{display}.sock")))
+    let name = Path::new(&display)
+        .file_name()
+        .ok_or_else(|| {
+            format!(
+                "WAYLAND_DISPLAY={:?} doesn't name a Wayland display",
+                display.to_string_lossy()
+            )
+        })?
+        .to_string_lossy()
+        .into_owned();
+    Ok(PathBuf::from(runtime_dir).join(format!("canoe-{name}.sock")))
 }
 
 /// A request from `canoe share-picker`: the portal's offer, one line each.
@@ -82,8 +106,7 @@ pub struct Server {
 
 impl Server {
     pub fn bind() -> io::Result<Self> {
-        let path = socket_path()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "XDG_RUNTIME_DIR is not set"))?;
+        let path = socket_path().map_err(|e| io::Error::new(io::ErrorKind::NotFound, e))?;
         Self::bind_at(path)
     }
 
@@ -283,7 +306,7 @@ fn command_body(args: &[String]) -> String {
 
 /// Send `header` and `body` to the running canoe and return its answer.
 fn exchange(header: &str, body: &str) -> Result<String, String> {
-    let path = socket_path().ok_or("XDG_RUNTIME_DIR is not set; cannot reach the running canoe")?;
+    let path = socket_path().map_err(|e| format!("{e}; cannot reach the running canoe"))?;
     exchange_at(&path, header, body)
 }
 
@@ -421,6 +444,38 @@ mod tests {
             Request::Command(request) => Some(request.args),
             Request::Share(_) => None,
         }
+    }
+
+    #[test]
+    fn names_the_socket_after_the_display() {
+        let path = |dir: Option<&str>, display: Option<&str>| {
+            socket_path_for(dir.map(Into::into), display.map(Into::into))
+        };
+        let socket = |p: &str| Ok(PathBuf::from(p));
+        assert_eq!(
+            path(Some("/run/user/1000"), Some("wayland-1")),
+            socket("/run/user/1000/canoe-wayland-1.sock")
+        );
+        assert_eq!(
+            path(Some("/run/user/1000"), None),
+            socket("/run/user/1000/canoe-wayland-0.sock")
+        );
+        assert_eq!(
+            path(Some("/run/user/1000"), Some("/tmp/nested/wayland-2")),
+            socket("/run/user/1000/canoe-wayland-2.sock")
+        );
+
+        let not_set = Err("XDG_RUNTIME_DIR is not set".to_string());
+        assert_eq!(path(None, Some("wayland-1")), not_set);
+        assert_eq!(path(Some(""), Some("wayland-1")), not_set);
+        assert_eq!(
+            path(Some("/run/user/1000"), Some("")),
+            Err("WAYLAND_DISPLAY=\"\" doesn't name a Wayland display".to_string())
+        );
+        assert_eq!(
+            path(Some("/run/user/1000"), Some("/")),
+            Err("WAYLAND_DISPLAY=\"/\" doesn't name a Wayland display".to_string())
+        );
     }
 
     #[test]
