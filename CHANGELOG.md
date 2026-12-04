@@ -155,6 +155,9 @@ xdg-desktop-portal-wlr; see Installation in the README.
   canoe was restarted. (#109)
 - Windows that start out maximized, like Inkscape, show their titlebar on
   the screen, and no longer disappear when unmaximized. (#110)
+- Scrolling, touchpad gestures, touch screens and drawing tablets count as
+  activity, so swayidle and other idle tools no longer lock the screen or
+  turn it off while you only scroll through a long page. (#114)
 
 ## [0.6.2] - 2026-11-07
 

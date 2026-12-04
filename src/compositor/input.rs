@@ -140,6 +140,27 @@ impl State {
                     SwitchState::Off => super::output_profiles::Lid::Open,
                 });
             }
+            // Not passed on to clients yet, but someone is at the
+            // computer, so the screen shouldn't lock or turn off.
+            InputEvent::GestureSwipeBegin { .. }
+            | InputEvent::GestureSwipeUpdate { .. }
+            | InputEvent::GestureSwipeEnd { .. }
+            | InputEvent::GesturePinchBegin { .. }
+            | InputEvent::GesturePinchUpdate { .. }
+            | InputEvent::GesturePinchEnd { .. }
+            | InputEvent::GestureHoldBegin { .. }
+            | InputEvent::GestureHoldEnd { .. }
+            | InputEvent::TouchDown { .. }
+            | InputEvent::TouchMotion { .. }
+            | InputEvent::TouchUp { .. }
+            | InputEvent::TouchCancel { .. }
+            | InputEvent::TouchFrame { .. }
+            | InputEvent::TabletToolAxis { .. }
+            | InputEvent::TabletToolProximity { .. }
+            | InputEvent::TabletToolTip { .. }
+            | InputEvent::TabletToolButton { .. } => {
+                self.idle_notifier_state.notify_activity(&self.seat);
+            }
             _ => {}
         }
     }
@@ -653,6 +674,7 @@ impl State {
     }
 
     pub fn on_pointer_axis(&mut self, frame: AxisFrame) {
+        self.idle_notifier_state.notify_activity(&self.seat);
         if self.pointer_op.is_some() || self.canoe_grab.is_some() {
             return;
         }
