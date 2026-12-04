@@ -82,7 +82,7 @@ fn set_primary_output(state: &mut State, name: &str) -> Result<String, String> {
     let Some(output) = state.outputs.iter().find(|o| o.output.name() == name) else {
         let names: Vec<String> = state.outputs.iter().map(|o| o.output.name()).collect();
         return Err(format!(
-            "there is no output {name}; there are: {}",
+            "there is no output `{name}`; there are: {}",
             names.join(", ")
         ));
     };
@@ -129,6 +129,11 @@ mod tests {
         assert_eq!(
             parse_words(&["outputs", "primary", "eDP-1"]),
             Ok(Command::SetPrimaryOutput("eDP-1".to_string()))
+        );
+        // Not the primary output's name: no output has an empty one.
+        assert_eq!(
+            parse_words(&["outputs", "primary", ""]),
+            Ok(Command::SetPrimaryOutput(String::new()))
         );
     }
 

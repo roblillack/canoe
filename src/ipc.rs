@@ -13,9 +13,9 @@
 //!   windows and can show the picker. The lines are what the portal offered,
 //!   one each; the answer is the chosen line, or nothing if the user
 //!   declined.
-//! - [`COMMAND_HEADER`]: a command like `canoe reload`, one argument per
-//!   line. The answer's first line is `ok` or `error`; the rest is the
-//!   output or what went wrong.
+//! - [`COMMAND_HEADER`]: a command like `canoe reload`, every argument as
+//!   given followed by a line break. The answer's first line is `ok` or
+//!   `error`; the rest is the output or what went wrong.
 
 use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
@@ -254,18 +254,31 @@ impl Drop for Server {
 
 fn parse_request(id: ShareRequestId, buf: &[u8]) -> Option<Request> {
     let text = std::str::from_utf8(buf).ok()?;
-    let mut lines = text.lines();
-    let header = lines.next()?;
-    let lines: Vec<String> = lines
-        .map(str::trim_end)
-        .filter(|l| !l.is_empty())
-        .map(str::to_string)
-        .collect();
+    let (header, body) = text.split_once('\n').unwrap_or((text, ""));
     match header {
-        SHARE_HEADER => Some(Request::Share(ShareRequest { id, lines })),
-        COMMAND_HEADER => Some(Request::Command(CommandRequest { id, args: lines })),
+        SHARE_HEADER => Some(Request::Share(ShareRequest {
+            id,
+            lines: body
+                .lines()
+                .map(str::trim_end)
+                .filter(|l| !l.is_empty())
+                .map(str::to_string)
+                .collect(),
+        })),
+        // Arguments are taken as they are: an empty one or one with
+        // spaces at the end is still an argument.
+        COMMAND_HEADER => Some(Request::Command(CommandRequest {
+            id,
+            args: body.split_terminator('\n').map(str::to_string).collect(),
+        })),
         _ => None,
     }
+}
+
+/// The body of a command request: every argument followed by a line break,
+/// so an empty last one isn't lost.
+fn command_body(args: &[String]) -> String {
+    args.iter().map(|a| format!("{a}\n")).collect()
 }
 
 /// Send `header` and `body` to the running canoe and return its answer.
@@ -348,7 +361,7 @@ pub fn run_command(args: Vec<String>) -> i32 {
         return 2;
     }
 
-    let answer = match exchange(COMMAND_HEADER, &args.join("\n")) {
+    let answer = match exchange(COMMAND_HEADER, &command_body(&args)) {
         Ok(answer) => answer,
         Err(e) => {
             eprintln!("canoe: {e}");
@@ -436,6 +449,19 @@ mod tests {
     }
 
     #[test]
+    fn keeps_arguments_as_they_are() {
+        for args in [
+            words(&["outputs", "primary", ""]),
+            words(&["outputs", "primary", " eDP-1 "]),
+            words(&["", "reload"]),
+            words(&["version"]),
+        ] {
+            let request = format!("{COMMAND_HEADER}\n{}", command_body(&args));
+            assert_eq!(command_args(request.as_bytes()), Some(args));
+        }
+    }
+
+    #[test]
     fn leaves_the_socket_of_a_running_server_alone() {
         let path = std::env::temp_dir().join(format!("canoe-ipc-test-{}.sock", std::process::id()));
         let _ = std::fs::remove_file(&path);
@@ -494,7 +520,7 @@ mod tests {
         let path = test_socket("commands");
         let mut server = Server::bind_at(path.clone()).unwrap();
 
-        let client = ask(&path, COMMAND_HEADER, "outputs\nlist");
+        let client = ask(&path, COMMAND_HEADER, "outputs\nlist\n");
         let Request::Command(request) = next_request(&mut server) else {
             panic!("not a command");
         };
@@ -505,14 +531,14 @@ mod tests {
         server.reply_command(request.id, Ok(text.clone()));
         assert_eq!(client.join().unwrap(), Ok(format!("ok\n{text}")));
 
-        let client = ask(&path, COMMAND_HEADER, "outputs\nprimary\nHDMI-A-1");
+        let client = ask(&path, COMMAND_HEADER, "outputs\nprimary\nHDMI-A-1\n");
         let Request::Command(request) = next_request(&mut server) else {
             panic!("not a command");
         };
-        server.reply_command(request.id, Err("there is no output HDMI-A-1".into()));
+        server.reply_command(request.id, Err("there is no output `HDMI-A-1`".into()));
         assert_eq!(
             client.join().unwrap(),
-            Ok("error\nthere is no output HDMI-A-1\n".to_string())
+            Ok("error\nthere is no output `HDMI-A-1`\n".to_string())
         );
         assert!(!server.has_connections());
     }
