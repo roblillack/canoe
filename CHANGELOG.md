@@ -172,7 +172,7 @@ xdg-desktop-portal-wlr; see Installation in the README.
   turn it off while you only scroll through a long page. (#114)
 - Commands like `canoe reload` and `canoe share-picker` say what is wrong
   when `WAYLAND_DISPLAY` is empty or doesn't name a display, instead of
-  claiming `XDG_RUNTIME_DIR` isn't set.
+  claiming `XDG_RUNTIME_DIR` isn't set. (#115)
 
 ## [0.6.2] - 2026-11-07
 
