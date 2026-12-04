@@ -1,6 +1,6 @@
 //! Commands for the running canoe from the command line (`canoe reload`,
-//! ...), which arrive over the socket in [`crate::ipc`]. Each one is answered with what to print, or with what
-//! went wrong.
+//! ...), which arrive over the socket in [`crate::ipc`]. Each one is
+//! answered with what to print, or with what went wrong.
 
 use super::protocols::primary_output::PrimaryOutputHandler;
 use super::{LockState, State};

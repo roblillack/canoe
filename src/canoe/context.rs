@@ -263,11 +263,12 @@ impl Context {
     /// `--no-config`, then the parts that affect already-managed objects are
     /// refreshed: every titlebar is forced to repaint (the shadow and desktop
     /// caches already key on their inputs, so they repaint on their own) and
-    /// the desktop is marked dirty. Window rules are re-applied via `set_capabilities` and friends,
-    /// which are only valid inside a manage sequence, so that work is deferred
-    /// to the next `manage_start` (see [`Context::pending_reapply_rules`]). The
-    /// `manage_dirty` request kicks off that sequence; it is explicitly allowed
-    /// outside a sequence for exactly this kind of out-of-band state change.
+    /// the desktop is marked dirty. Window rules are re-applied via
+    /// `set_capabilities` and friends, which are only valid inside a manage
+    /// sequence, so that work is deferred to the next `manage_start` (see
+    /// [`Context::pending_reapply_rules`]). The `manage_dirty` request kicks
+    /// off that sequence; it is explicitly allowed outside a sequence for
+    /// exactly this kind of out-of-band state change.
     ///
     /// The compositor applies the `[keyboard]` settings itself after this
     /// returns (see `State::apply_keyboard_config`).

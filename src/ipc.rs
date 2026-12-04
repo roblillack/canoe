@@ -14,9 +14,8 @@
 //!   one each; the answer is the chosen line, or nothing if the user
 //!   declined.
 //! - [`COMMAND_HEADER`]: a command like `canoe reload`, one argument per
-//!   line. The
-//!   answer's first line is `ok` or `error`; the rest is the output or what
-//!   went wrong.
+//!   line. The answer's first line is `ok` or `error`; the rest is the
+//!   output or what went wrong.
 
 use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
