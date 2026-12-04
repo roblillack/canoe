@@ -40,7 +40,7 @@ use smithay::output::{Mode, Output, PhysicalProperties, Subpixel};
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::drm::control::{connector, crtc, Device as ControlDevice, ModeTypeFlags};
 use smithay::reexports::input::event::switch::Switch;
-use smithay::reexports::input::Libinput;
+use smithay::reexports::input::{self as libinput, Device, Libinput};
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::utils::DeviceFd;
 
@@ -48,6 +48,7 @@ use super::{edid, Backend};
 use crate::compositor::output_profiles::{self, Lid};
 use crate::compositor::render::{CanoeElement, CLEAR_COLOR};
 use crate::compositor::State;
+use crate::config::{AccelProfile, Config, PointerConfig};
 
 /// How long a queued frame may take to reach the screen before its output
 /// is started over.
@@ -153,6 +154,8 @@ pub struct UdevData {
     probe_retries: u32,
     /// The timer that looks at the connectors again is running.
     rescan_armed: bool,
+    /// The input devices libinput has, to set them up again on reload.
+    input_devices: Vec<Device>,
 }
 
 impl UdevData {
@@ -275,6 +278,7 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         watchdog_armed: false,
         probe_retries: PROBE_RETRIES,
         rescan_armed: false,
+        input_devices: Vec::new(),
     });
 
     // Page flips.
@@ -310,7 +314,10 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
         .loop_handle
         .insert_source(libinput_backend, |event, _, state| {
             if let InputEvent::DeviceAdded { mut device } = event {
-                configure_device(&mut device);
+                configure_device(&mut device, &state.context.borrow().config);
+                if let Backend::Udev(ref mut data) = state.backend {
+                    data.input_devices.push(device.clone());
+                }
                 // libinput tells when the lid opens or closes, but not
                 // reliably whether it is closed to begin with, e.g. when
                 // the session comes back after a VT switch.
@@ -320,6 +327,11 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
                     }
                 }
                 return;
+            }
+            if let InputEvent::DeviceRemoved { ref device } = event {
+                if let Backend::Udev(ref mut data) = state.backend {
+                    data.input_devices.retain(|d| d != device);
+                }
             }
             state.process_input_event(event);
         })?;
@@ -433,9 +445,58 @@ fn read_lid() -> Option<Lid> {
     None
 }
 
-/// Touchpads tap to click, like everywhere else.
-fn configure_device(device: &mut smithay::reexports::input::Device) {
+/// Touchpads tap to click, like everywhere else, and pointing devices
+/// accelerate as `[touchpad]` or `[mouse]` says.
+fn configure_device(device: &mut Device, config: &Config) {
     let _ = device.config_tap_set_enabled(true);
+    if device.config_accel_is_available() {
+        // Touchpads are the devices that can be tapped; sway and niri tell
+        // them apart the same way.
+        let pointer = if device.config_tap_finger_count() > 0 {
+            &config.touchpad
+        } else {
+            &config.mouse
+        };
+        configure_accel(device, pointer);
+    }
+}
+
+/// Set a device's acceleration profile and speed, or libinput's defaults
+/// for it where they are unset.
+fn configure_accel(device: &mut Device, config: &PointerConfig) {
+    let profile = match config.accel_profile {
+        Some(AccelProfile::Adaptive) => Some(libinput::AccelProfile::Adaptive),
+        Some(AccelProfile::Flat) => Some(libinput::AccelProfile::Flat),
+        None => device.config_accel_default_profile(),
+    };
+    // The speed means something else for each profile: set it second.
+    if let Some(profile) = profile {
+        if device.config_accel_profiles().contains(&profile) {
+            let _ = device.config_accel_set_profile(profile);
+        } else if config.accel_profile.is_some() {
+            eprintln!(
+                "canoe: {} has no {} acceleration profile",
+                device.name(),
+                match profile {
+                    libinput::AccelProfile::Adaptive => "adaptive",
+                    _ => "flat",
+                }
+            );
+        }
+    }
+    let speed = config
+        .accel_speed
+        .unwrap_or_else(|| device.config_accel_default_speed());
+    let _ = device.config_accel_set_speed(speed);
+}
+
+impl UdevData {
+    /// Set the input devices up again, after the configuration changed.
+    pub fn configure_input_devices(&mut self, config: &Config) {
+        for device in &mut self.input_devices {
+            configure_device(device, config);
+        }
+    }
 }
 
 /// Set up connected connectors, tear down disconnected ones. Without the

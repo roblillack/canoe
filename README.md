@@ -503,6 +503,29 @@ A `SIGHUP` reload applies changes. A changed keymap starts out on its first
 layout; one that can't be loaded (a misspelled layout, say) is reported and the
 keyboard keeps the keymap it had.
 
+### Mouse and Touchpad
+
+The `[mouse]` and `[touchpad]` tables set how pointing devices accelerate the
+pointer, with the same libinput settings other compositors offer. `[mouse]`
+covers mice, trackballs and trackpoints; `[touchpad]` covers touchpads:
+
+```toml
+[mouse]
+accel_profile = "flat" # or "adaptive"
+accel_speed = 0.0      # -1 (slowest) to 1 (fastest)
+
+[touchpad]
+accel_profile = "adaptive"
+accel_speed = 0.3
+```
+
+With the `adaptive` profile, the faster the device moves, the farther the
+pointer goes; with `flat`, it goes as far for each movement whatever the
+speed, which many prefer for gaming. `accel_speed` scales either one; speeds
+beyond -1 and 1 are taken as -1 and 1. What is left out stays as libinput sets
+it up for each device, usually `adaptive` at 0. A `SIGHUP` reload applies
+changes to the devices that are connected. Touchpads always tap to click.
+
 ### Hotkeys
 
 Bind arbitrary key chords to commands under the `[hotkeys]` table. Each key is a

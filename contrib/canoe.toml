@@ -97,6 +97,19 @@
 #repeat_rate = 50
 #repeat_delay = 300
 
+# Pointer acceleration, as libinput offers it: [mouse] for mice, trackballs
+# and trackpoints, [touchpad] for touchpads. accel_profile is "adaptive" (the
+# faster you move, the farther the pointer goes) or "flat" (no acceleration);
+# accel_speed goes from -1 (slowest) to 1 (fastest). Unset by default: each
+# device keeps libinput's defaults for it, usually adaptive at 0.
+[mouse]
+#accel_profile = "flat"
+#accel_speed = 0.0
+
+[touchpad]
+#accel_profile = "adaptive"
+#accel_speed = 0.0
+
 # Key chords that spawn commands. A string value is split on whitespace; use
 # an array if an argument contains spaces. A chord that matches a built-in
 # shortcut overrides it.

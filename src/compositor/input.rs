@@ -166,6 +166,17 @@ impl State {
     }
 
     // ------------------------------------------------------------------
+    // Pointing devices
+
+    /// Set the pointing devices up as `[mouse]` and `[touchpad]` say. Those
+    /// that come later are set up as they come.
+    pub fn apply_pointer_config(&mut self) {
+        if let super::backend::Backend::Udev(ref mut data) = self.backend {
+            data.configure_input_devices(&self.context.borrow().config);
+        }
+    }
+
+    // ------------------------------------------------------------------
     // Keyboard
 
     /// Set the keyboard up as the `[keyboard]` settings say, if they changed

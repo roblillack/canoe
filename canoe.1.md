@@ -326,6 +326,19 @@ With more than one layout, switch between them with an XKB option such as
 **grp:alt_shift_toggle**, or with a hotkey. Shortcuts and hotkeys name Latin
 keys and keep working while a layout without them is active.
 
+## [mouse], [touchpad]
+
+Pointer acceleration, as libinput offers it: **[mouse]** for mice, trackballs
+and trackpoints, **[touchpad]** for touchpads. What is left out stays as
+libinput sets it up for each device.
+
+**accel_profile**
+: **"adaptive"**: the faster the device moves, the farther the pointer goes.
+  **"flat"**: it goes as far for each movement whatever the speed.
+
+**accel_speed**
+: From -1 (slowest) to 1 (fastest); 0 is the device's default.
+
 ## [hotkeys]
 
 Key chords that run commands. Each key is a **+**-separated chord, modifiers

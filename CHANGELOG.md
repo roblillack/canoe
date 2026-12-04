@@ -54,6 +54,9 @@ xdg-desktop-portal-wlr; see Installation in the README.
 - A `[keyboard]` section sets the keyboard layouts, variants, options and key
   repeat, and hotkeys can switch layouts, e.g. `{ switch_layout = "next" }`.
   See Keyboard in the README. (#97)
+- `[mouse]` and `[touchpad]` sections set libinput's pointer acceleration
+  profile (`"adaptive"` or `"flat"`) and speed, like other compositors do.
+  See Mouse and Touchpad in the README. (#116)
 - X11 programs are sharp on scaled outputs instead of blurry. Programs that
   can't scale come out small; `xwayland_hidpi = false` brings back the old
   behavior. (#80)
