@@ -18,6 +18,11 @@
 # "all" for the windows on every output.
 #window_list_scope = "output"
 
+# While a window is moved or resized, the dragged edge stops at the edges
+# of the screen and of bars until dragged this many logical pixels further.
+# false (or 0) lets them pass.
+#edge_resistance = 20
+
 # Programs Canoe launches. Each is a program name or an argv array. A plain
 # string is not run through a shell, so pass arguments as an array, e.g.
 # lock_cmd = ["swaylock", "-f", "-c", "000000"].

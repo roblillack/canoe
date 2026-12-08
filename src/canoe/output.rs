@@ -125,6 +125,15 @@ impl Output {
         }
     }
 
+    /// The rectangles whose edges resist a dragged window: the whole output,
+    /// and the area left free by bars.
+    pub fn edge_areas(&self) -> [(i32, i32, i32, i32); 2] {
+        [
+            (self.x, self.y, self.width, self.height),
+            self.usable_area(),
+        ]
+    }
+
     /// Update position from protocol event
     pub fn update_position(&mut self, x: i32, y: i32) {
         self.x = x;
@@ -172,6 +181,18 @@ mod tests {
         out.update_dimensions(2560, 1440);
         out.update_position(1536, 0);
         assert_eq!(out.usable_area(), (1536, 0, 2560, 1440));
+    }
+
+    #[test]
+    fn edge_areas_are_the_output_and_the_area_left_by_bars() {
+        let mut out = Output::new(0);
+        out.update_dimensions(1920, 1080);
+        out.update_position(1920, 0);
+        out.update_non_exclusive_area(1920, 30, 1920, 1050);
+        assert_eq!(
+            out.edge_areas(),
+            [(1920, 0, 1920, 1080), (1920, 30, 1920, 1050)]
+        );
     }
 
     #[test]
