@@ -297,6 +297,13 @@ impl Window {
         !self.is_fixed_size()
     }
 
+    /// Whether the user may resize this window now. A window that fills an
+    /// output has the output's size, so it can't be resized until it leaves
+    /// fullscreen.
+    pub fn can_resize(&self) -> bool {
+        self.is_resizable() && !self.is_output_fullscreen()
+    }
+
     /// Whether the SSD titlebar should expose a minimize button.
     pub fn has_minimize_button(&self) -> bool {
         !self.is_dialog()

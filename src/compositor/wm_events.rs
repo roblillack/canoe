@@ -1587,36 +1587,31 @@ impl State {
                                 })
                             };
                             if let Some(icon_window_id) = hit {
-                                // Check for double-click to restore
+                                // A double-click restores the icon's window.
                                 let now = Instant::now();
-                                let is_double = {
-                                    let seat_ref = seat.borrow();
-                                    seat_ref
-                                        .last_icon_click
-                                        .map(|(last_wid, when)| {
-                                            last_wid == icon_window_id
-                                                && now.duration_since(when) <= canoe::DOUBLE_CLICK
-                                        })
-                                        .unwrap_or(false)
-                                };
-                                seat.borrow_mut().last_icon_click = Some((icon_window_id, now));
-                                if is_double {
-                                    // Defer through Action::IconActivate so focus_window
-                                    // (window-management state) runs inside a manage
-                                    // sequence; the preceding single click already
-                                    // selected this icon via enter_icon_focus.
-                                    let mut seat_mut = seat.borrow_mut();
-                                    seat_mut.last_icon_click = None;
-                                    seat_mut.queue_action(binding::Action::IconActivate);
-                                    drop(seat_mut);
-                                } else {
-                                    // Single click: select icon and enter icon focus mode
-                                    state.context.borrow_mut().enter_icon_focus(
-                                        output_id,
-                                        icon_window_id,
-                                        seat_id,
-                                    );
-                                    render_desktop_surface(state, output_id);
+                                let click = seat.borrow_mut().icon_clicks.press(
+                                    icon_window_id,
+                                    button,
+                                    now,
+                                );
+                                match click {
+                                    canoe::Click::Double => {
+                                        // Defer through Action::IconActivate so focus_window
+                                        // (window-management state) runs inside a manage
+                                        // sequence; the preceding single click already
+                                        // selected this icon via enter_icon_focus.
+                                        seat.borrow_mut()
+                                            .queue_action(binding::Action::IconActivate);
+                                    }
+                                    canoe::Click::Single => {
+                                        // Select the icon and enter icon focus mode.
+                                        state.context.borrow_mut().enter_icon_focus(
+                                            output_id,
+                                            icon_window_id,
+                                            seat_id,
+                                        );
+                                        render_desktop_surface(state, output_id);
+                                    }
                                 }
                             } else {
                                 // Clicked empty space: clear local icon-mode state
@@ -1624,7 +1619,7 @@ impl State {
                                 // switch + clear-focus to run inside the next manage
                                 // sequence (this is a wl_pointer event, not part of
                                 // any river manage sequence).
-                                seat.borrow_mut().last_icon_click = None;
+                                seat.borrow_mut().icon_clicks.forget();
                                 {
                                     let mut context = state.context.borrow_mut();
                                     if let Some(focused_output) = context.icon_focus_output.take() {
@@ -1660,7 +1655,7 @@ impl State {
                             if let Some(icon_window_id) = icon_hit {
                                 // Right-click on an icon: select it, and
                                 // open its menu if its client gave it one.
-                                seat.borrow_mut().last_icon_click = None;
+                                seat.borrow_mut().icon_clicks.forget();
                                 state.context.borrow_mut().enter_icon_focus(
                                     output_id,
                                     icon_window_id,
@@ -1756,28 +1751,24 @@ impl State {
                         match action {
                             Some(canoe::titlebar::TitlebarButton::Close) => {
                                 let now = Instant::now();
-                                let should_close = {
-                                    let mut seat_ref = seat.borrow_mut();
-                                    let is_double = seat_ref
-                                        .last_close_click
-                                        .map(|(last_window, when)| {
-                                            last_window == window_id
-                                                && now.duration_since(when) <= canoe::DOUBLE_CLICK
-                                        })
-                                        .unwrap_or(false);
-                                    seat_ref.last_close_click = Some((window_id, now));
-                                    is_double
-                                };
-                                if should_close {
-                                    if let Some(window) =
-                                        state.context.borrow().windows.get(&window_id)
-                                    {
-                                        window.borrow_mut().queue_event(canoe::WindowEvent::Close);
+                                let click =
+                                    seat.borrow_mut().close_clicks.press(window_id, button, now);
+                                match click {
+                                    canoe::Click::Double => {
+                                        if let Some(window) =
+                                            state.context.borrow().windows.get(&window_id)
+                                        {
+                                            window
+                                                .borrow_mut()
+                                                .queue_event(canoe::WindowEvent::Close);
+                                        }
                                     }
+                                    // It takes a double-click to close a window.
+                                    canoe::Click::Single => {}
                                 }
                             }
                             Some(canoe::titlebar::TitlebarButton::Hide) => {
-                                seat.borrow_mut().last_close_click = None;
+                                seat.borrow_mut().close_clicks.forget();
                                 if let Some(window) = state.context.borrow().windows.get(&window_id)
                                 {
                                     window
@@ -1786,7 +1777,7 @@ impl State {
                                 }
                             }
                             Some(canoe::titlebar::TitlebarButton::Maximize) => {
-                                seat.borrow_mut().last_close_click = None;
+                                seat.borrow_mut().close_clicks.forget();
                                 if let Some(window) = state.context.borrow().windows.get(&window_id)
                                 {
                                     if window.borrow().maximized {
@@ -1801,7 +1792,7 @@ impl State {
                                 }
                             }
                             None => {
-                                seat.borrow_mut().last_close_click = None;
+                                seat.borrow_mut().close_clicks.forget();
                             }
                         }
                     }

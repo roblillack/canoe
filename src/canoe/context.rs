@@ -13,10 +13,10 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use super::{
-    MenuItem, Output, OutputId, Seat, SeatId, Window, WindowId, WindowMenu, WindowMenuMode,
+    MenuItem, Output, OutputId, Rect, Seat, SeatId, Window, WindowId, WindowMenu, WindowMenuMode,
 };
 
 /// Where a desktop icon found by app id comes from.
@@ -1685,149 +1685,132 @@ impl Context {
         }
     }
 
-    /// Start pointer resize operation
+    /// Super+right drag: resizes the window under the pointer by the corner
+    /// of the quarter it is grabbed in.
     fn start_pointer_resize(&mut self, seat_id: SeatId) {
-        // First, focus the window under the pointer; bail out if there is none
-        // (e.g. clicking on the desktop) so we don't resize an unrelated window.
-        if let Some(seat) = self.seats.get(&seat_id) {
-            let window_below = seat.borrow().window_below_pointer.clone();
-            let Some(window) = window_below.and_then(|w| w.upgrade()) else {
+        // With no window under the pointer (e.g. on the desktop), there is
+        // nothing to resize. Don't resize the focused window instead.
+        let Some(seat) = self.seats.get(&seat_id).cloned() else {
+            return;
+        };
+        let Some(window) = seat
+            .borrow()
+            .window_below_pointer
+            .as_ref()
+            .and_then(Weak::upgrade)
+        else {
+            return;
+        };
+        let window_id = window.borrow().id;
+        self.focus(window_id);
+        let edges = {
+            let w = window.borrow();
+            // A window that can't be resized still gets the focus.
+            if !w.can_resize() {
                 return;
-            };
-            let wid = window.borrow().id;
-            self.focus(wid);
-        }
-
-        // Now resize the focused window
-        if let Some(window_id) = self.focused_window {
-            if let Some(window) = self.windows.get(&window_id) {
-                // Fixed-size toplevels and dialogs are not resizable, and a
-                // window filling an output has its output's size; the
-                // modifier+drag gesture must not start a resize on them (the
-                // window stays focused from the step above).
-                if !window.borrow().is_resizable() || window.borrow().is_output_fullscreen() {
-                    return;
-                }
-                if let Some(seat) = self.seats.get(&seat_id) {
-                    let edges = {
-                        let mut w = window.borrow_mut();
-                        w.float_for_resize();
-
-                        // Determine edges based on pointer position relative to window
-                        let seat_ref = seat.borrow();
-                        let px = seat_ref.pointer_x;
-                        let py = seat_ref.pointer_y;
-                        drop(seat_ref);
-
-                        let edges = calculate_resize_edges(&w, px, py);
-                        w.start_resize(Rc::downgrade(seat), edges);
-                        edges
-                    };
-                    seat.borrow().start_pointer_op();
-                    if edges != 0 {
-                        self.update_cursor_for_seat(seat_id);
-                    }
-                }
             }
+            resize_corner(&w, seat.borrow().pointer())
+        };
+        self.start_resize(&seat, &window, edges);
+    }
+
+    /// `button` went down on a window: on the edges of its frame it starts a
+    /// resize, and on its titlebar a move.
+    pub fn handle_window_interaction(&mut self, seat_id: SeatId, window_id: WindowId, button: u32) {
+        let (Some(seat), Some(window)) = (
+            self.seats.get(&seat_id).cloned(),
+            self.windows.get(&window_id).cloned(),
+        ) else {
+            return;
+        };
+        let pointer = seat.borrow().pointer();
+        let edges = self.resize_edges_at(&window.borrow(), pointer);
+        if !edges.is_empty() {
+            self.press_border(&seat, &window, edges, button);
+        } else if self.grabs_titlebar(&window.borrow(), pointer) {
+            press_titlebar(&seat, &window, button);
         }
     }
 
-    /// Start move/resize based on pointer location within the window frame
-    /// when `button` is pressed on it
-    pub fn handle_window_interaction(&mut self, seat_id: SeatId, window_id: WindowId, button: u32) {
-        let seat = match self.seats.get(&seat_id) {
-            Some(seat) => seat.clone(),
-            None => return,
-        };
-        let window = match self.windows.get(&window_id) {
-            Some(window) => window.clone(),
-            None => return,
-        };
-
-        let (px, py) = {
-            let seat_ref = seat.borrow();
-            (seat_ref.pointer_x, seat_ref.pointer_y)
-        };
-
-        let (x, y, width, height, has_titlebar, swallow_top, is_resizable, show_min, show_max) = {
-            let w = window.borrow();
-            (
-                w.x,
-                w.y,
-                w.width,
-                w.height,
-                w.decoration == Some(WindowDecoration::Ssd),
-                w.swallow_top,
-                w.is_resizable(),
-                w.has_minimize_button(),
-                w.has_maximize_button(),
-            )
-        };
-
+    /// The edges of `w`'s frame that a press at `(px, py)` resizes. None if
+    /// `w` can't be resized now.
+    fn resize_edges_at(&self, w: &Window, (px, py): (i32, i32)) -> Edges {
+        if !w.can_resize() {
+            return Edges::empty();
+        }
         let border_width = self.config.ui.border_width;
         let titlebar_height = super::titlebar::titlebar_height(&self.config.ui);
-        let swallow_top = swallow_top.max(0);
-        let frame_x = x - border_width;
-        let frame_y = y - border_width - titlebar_height + swallow_top;
-        let frame_width = width + border_width * 2;
-        let frame_height = height + border_width * 2 + titlebar_height - swallow_top;
-        let edges = if !is_resizable {
-            0
-        } else {
-            calculate_resize_edges_near_border(
-                frame_x,
-                frame_y,
-                frame_width,
-                frame_height,
-                border_width,
-                px,
-                py,
-            )
+        let swallow_top = w.swallow_top.max(0);
+        Edges::from_bits_truncate(calculate_resize_edges_near_border(
+            w.x - border_width,
+            w.y - border_width - titlebar_height + swallow_top,
+            w.width + border_width * 2,
+            w.height + border_width * 2 + titlebar_height - swallow_top,
+            border_width,
+            px,
+            py,
+        ))
+    }
+
+    /// Whether a press at `(px, py)` grabs `w`'s titlebar to move it: it is
+    /// on the titlebar, but not on one of its buttons.
+    fn grabs_titlebar(&self, w: &Window, (px, py): (i32, i32)) -> bool {
+        let Some(WindowDecoration::Ssd) = w.decoration else {
+            return false;
         };
+        let titlebar_height = super::titlebar::titlebar_height(&self.config.ui);
+        let swallow_top = w.swallow_top.max(0);
+        let on_button = super::titlebar::button_at(
+            w.width,
+            0,
+            px - w.x,
+            py - (w.y - titlebar_height + swallow_top),
+            titlebar_height,
+            w.has_minimize_button(),
+            w.has_maximize_button(),
+        )
+        .is_some();
+        point_in_titlebar(w.x, w.y + swallow_top, w.width, titlebar_height, px, py) && !on_button
+    }
 
-        if edges != 0 {
-            {
-                let mut w = window.borrow_mut();
-                w.float_for_resize();
-                w.start_resize(Rc::downgrade(&seat), edges);
-            }
-            seat.borrow().start_pointer_op();
-            self.update_cursor_for_seat(seat_id);
-            return;
+    /// `button` went down on the `edges` of a window's frame: a double-click
+    /// grows the window to those edges of its output, anything else starts
+    /// resizing it.
+    fn press_border(
+        &mut self,
+        seat: &Rc<RefCell<Seat>>,
+        window: &Rc<RefCell<Window>>,
+        edges: Edges,
+        button: u32,
+    ) {
+        let window_id = window.borrow().id;
+        let now = std::time::Instant::now();
+        let click = seat
+            .borrow_mut()
+            .edge_clicks
+            .press((window_id, edges), button, now);
+        match click {
+            super::Click::Double => self.grow_to_output_edges(window_id, edges),
+            super::Click::Single => self.start_resize(seat, window, edges),
         }
+    }
 
-        if has_titlebar {
-            let titlebar_origin_x = x;
-            let titlebar_origin_y = y - titlebar_height + swallow_top;
-            let local_x = px - titlebar_origin_x;
-            let local_y = py - titlebar_origin_y;
-
-            if local_x >= 0 && local_x < width && local_y >= 0 && local_y < titlebar_height {
-                let titlebar_height = super::titlebar::titlebar_height(&self.config.ui);
-                let buttons =
-                    super::titlebar::button_rects(width, titlebar_height, show_min, show_max);
-
-                let on_button = buttons.close.contains(local_x, local_y)
-                    || buttons
-                        .hide
-                        .map(|r| r.contains(local_x, local_y))
-                        .unwrap_or(false)
-                    || buttons
-                        .maximize
-                        .map(|r| r.contains(local_x, local_y))
-                        .unwrap_or(false);
-                if on_button {
-                    return;
-                }
-
-                press_titlebar(&seat, &window, button);
-                return;
-            }
+    /// Starts resizing a window by the `edges` of its frame, following the
+    /// pointer.
+    fn start_resize(
+        &mut self,
+        seat: &Rc<RefCell<Seat>>,
+        window: &Rc<RefCell<Window>>,
+        edges: Edges,
+    ) {
+        {
+            let mut w = window.borrow_mut();
+            w.float_for_resize();
+            w.start_resize(Rc::downgrade(seat), edges.bits());
         }
-
-        if has_titlebar && point_in_titlebar(x, y + swallow_top, width, titlebar_height, px, py) {
-            press_titlebar(&seat, &window, button);
-        }
+        seat.borrow().start_pointer_op();
+        let seat_id = seat.borrow().id;
+        self.update_cursor_for_seat(seat_id);
     }
 
     /// Restore a window being moved from maximized or snapped by `anchor`,
@@ -2072,6 +2055,40 @@ impl Context {
             w.maximized = true;
             w.inform_maximized();
         }
+    }
+
+    /// Grows a window to the `edges` of its output.
+    ///
+    /// Each edge of the window's frame in `edges` moves to the same edge of
+    /// the output. The other edges stay where they are. Bars keep their
+    /// space: the window stops at the edges of the area they leave free.
+    fn grow_to_output_edges(&mut self, window_id: WindowId, edges: Edges) {
+        self.update_window_output_from_position(window_id);
+        let Some(window) = self.windows.get(&window_id) else {
+            return;
+        };
+        let mut w = window.borrow_mut();
+        let Some(area) = self
+            .output_for_window_rect(&w)
+            .and_then(|output_id| self.outputs.get(&output_id))
+            .map(|output| Rect::from(output.borrow().usable_area()))
+        else {
+            return;
+        };
+        // Grow the frame, then take the decorations back off.
+        let insets = self.frame_insets(&w);
+        let content = Rect::from((w.x, w.y, w.width, w.height));
+        let grown = content
+            .grow_by(insets)
+            .grow_to(&area, edges)
+            .shrink_by(insets);
+        // A size of 0 would let the window pick its own.
+        let (x, y) = (grown.x, grown.y);
+        let (width, height) = (grown.width.max(1), grown.height.max(1));
+        w.float_for_resize();
+        self.animate_window_to(&w, x, y, width, height);
+        w.set_position(x, y);
+        w.propose_dimensions(width, height);
     }
 
     fn unmaximize_for_move(&self, w: &mut Window, pointer_x: i32, pointer_y: i32, adjust_y: bool) {
@@ -2730,7 +2747,7 @@ impl Context {
                 if let Some(window) = self.windows.get(&window_id) {
                     if let Some(seat) = seat.upgrade() {
                         let mut w = window.borrow_mut();
-                        if !w.is_resizable() || w.is_output_fullscreen() {
+                        if !w.can_resize() {
                             return;
                         }
                         w.float_for_resize();
@@ -3819,7 +3836,7 @@ impl Context {
             if let Some(weak) = window_below {
                 if let Some(window) = weak.upgrade() {
                     let w = window.borrow();
-                    if w.is_resizable() {
+                    if w.can_resize() {
                         let (px, py) = {
                             let seat_ref = seat.borrow();
                             (seat_ref.pointer_x, seat_ref.pointer_y)
@@ -4396,26 +4413,20 @@ impl Default for Context {
     }
 }
 
-/// Calculate resize edges based on pointer position
-fn calculate_resize_edges(window: &Window, px: i32, py: i32) -> u32 {
-    let cx = window.x + window.width / 2;
-    let cy = window.y + window.height / 2;
-
-    let mut edges = 0u32;
-
-    if px < cx {
-        edges |= 4; // Left
+/// The corner of `window` nearest `(px, py)`: the corner of the quarter of
+/// the window that the point is in.
+fn resize_corner(window: &Window, (px, py): (i32, i32)) -> Edges {
+    let horizontal = if px < window.x + window.width / 2 {
+        Edges::Left
     } else {
-        edges |= 8; // Right
-    }
-
-    if py < cy {
-        edges |= 1; // Top
+        Edges::Right
+    };
+    let vertical = if py < window.y + window.height / 2 {
+        Edges::Top
     } else {
-        edges |= 2; // Bottom
-    }
-
-    edges
+        Edges::Bottom
+    };
+    horizontal | vertical
 }
 
 fn calculate_resize_edges_near_border(
@@ -4566,16 +4577,10 @@ fn cursor_shape_for_edges(edges: u32) -> Option<CursorShape> {
 /// double-click (un)maximizes the window, anything else starts moving it.
 fn press_titlebar(seat: &Rc<RefCell<Seat>>, window: &Rc<RefCell<Window>>, button: u32) {
     let mut w = window.borrow_mut();
-    if button == crate::config::button::LEFT {
-        let now = std::time::Instant::now();
-        let mut seat_mut = seat.borrow_mut();
-        let double = seat_mut
-            .last_titlebar_click
-            .take()
-            .is_some_and(|(id, when)| {
-                id == w.id && now.duration_since(when) <= super::DOUBLE_CLICK
-            });
-        if double {
+    let now = std::time::Instant::now();
+    let click = seat.borrow_mut().titlebar_clicks.press(w.id, button, now);
+    match click {
+        super::Click::Double => {
             if w.has_maximize_button() {
                 let event = if w.maximized {
                     super::window::WindowEvent::Unmaximize
@@ -4584,13 +4589,13 @@ fn press_titlebar(seat: &Rc<RefCell<Seat>>, window: &Rc<RefCell<Window>>, button
                 };
                 w.queue_event(event);
             }
-            return;
         }
-        seat_mut.last_titlebar_click = Some((w.id, now));
+        super::Click::Single => {
+            w.floating = true;
+            w.start_move(Rc::downgrade(seat), super::window::RestoreAnchor::Top);
+            seat.borrow().start_pointer_op();
+        }
     }
-    w.floating = true;
-    w.start_move(Rc::downgrade(seat), super::window::RestoreAnchor::Top);
-    seat.borrow().start_pointer_op();
 }
 
 fn point_in_titlebar(x: i32, y: i32, width: i32, titlebar_height: i32, px: i32, py: i32) -> bool {
@@ -5750,6 +5755,119 @@ mod tests {
             fit_new_window((40, 60, 1920, 1080), insets, area),
             (2, 30, true)
         );
+    }
+
+    #[test]
+    fn titlebar_is_grabbed_away_from_its_buttons() {
+        let ctx = Context::new(false);
+        let mut w = Window::new(10);
+        w.decoration = Some(WindowDecoration::Ssd);
+        w.set_position(100, 100);
+        w.update_dimensions(400, 300);
+        let titlebar = super::super::titlebar::titlebar_height(&ctx.config.ui);
+        let middle = (300, 100 - titlebar / 2);
+        assert!(ctx.grabs_titlebar(&w, middle));
+        // The close button is at the left end of the titlebar.
+        assert!(!ctx.grabs_titlebar(&w, (101, 100 - titlebar / 2)));
+        assert!(!ctx.grabs_titlebar(&w, (300, 150)));
+        w.decoration = Some(WindowDecoration::Csd);
+        assert!(!ctx.grabs_titlebar(&w, middle));
+    }
+
+    /// A context with one 1920x1080 output, a seat with the pointer at
+    /// `pointer`, and window 10 filling the output.
+    fn context_with_window_under(pointer: (i32, i32)) -> Context {
+        let mut ctx = context_with_outputs(&[(1, 0, 0, 1920, 1080)]);
+        add_window(&mut ctx, 10, 1, (0, 0, 1920, 1080));
+        let mut seat = Seat::new(0);
+        seat.update_pointer_position(pointer.0, pointer.1);
+        seat.window_below_pointer = Some(Rc::downgrade(&ctx.windows[&10]));
+        ctx.seats.insert(0, Rc::new(RefCell::new(seat)));
+        ctx
+    }
+
+    /// The edges window 10 is being resized by, if it is.
+    fn resizing_edges(ctx: &Context) -> Option<Edges> {
+        match ctx.windows[&10].borrow().operator {
+            super::super::window::Operator::Resize { edges, .. } => {
+                Some(Edges::from_bits_truncate(edges))
+            }
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn window_filling_its_output_is_not_resized_from_its_edge() {
+        let mut ctx = context_with_window_under((0, 500));
+        ctx.handle_window_interaction(0, 10, crate::config::button::LEFT);
+        assert_eq!(resizing_edges(&ctx), Some(Edges::Left));
+
+        let mut ctx = context_with_window_under((0, 500));
+        ctx.windows[&10].borrow_mut().fullscreen =
+            super::super::window::FullscreenState::Output(Rc::downgrade(&ctx.outputs[&1]));
+        ctx.handle_window_interaction(0, 10, crate::config::button::LEFT);
+        assert_eq!(resizing_edges(&ctx), None);
+    }
+
+    #[test]
+    fn double_click_on_an_edge_grows_the_window_instead_of_resizing_it() {
+        let mut ctx = context_with_window_under((0, 0));
+        {
+            let mut w = ctx.windows[&10].borrow_mut();
+            w.set_position(100, 100);
+            w.update_dimensions(400, 300);
+        }
+        // On the left edge of the frame.
+        let border = ctx.config.ui.border_width;
+        ctx.seats[&0]
+            .borrow_mut()
+            .update_pointer_position(100 - border, 200);
+
+        ctx.handle_window_interaction(0, 10, crate::config::button::LEFT);
+        assert_eq!(resizing_edges(&ctx), Some(Edges::Left));
+        ctx.windows[&10].borrow_mut().end_operation();
+
+        ctx.handle_window_interaction(0, 10, crate::config::button::LEFT);
+        assert_eq!(resizing_edges(&ctx), None);
+        let w = ctx.windows[&10].borrow();
+        assert_eq!((w.x, w.proposed_dimensions()), (0, (500, 300)));
+    }
+
+    #[test]
+    fn pointer_resize_grabs_the_corner_of_the_quarter_under_the_pointer() {
+        let mut ctx = context_with_window_under((1500, 900));
+        ctx.start_pointer_resize(0);
+        assert_eq!(resizing_edges(&ctx), Some(Edges::Bottom | Edges::Right));
+        assert_eq!(ctx.focused_window, Some(10));
+
+        let mut ctx = context_with_window_under((100, 100));
+        ctx.start_pointer_resize(0);
+        assert_eq!(resizing_edges(&ctx), Some(Edges::Top | Edges::Left));
+    }
+
+    #[test]
+    fn double_clicked_edge_grows_window_to_its_output_edge() {
+        let mut ctx = context_with_outputs(&[(1, 0, 0, 1920, 1080), (2, 1920, 0, 1920, 1080)]);
+        ctx.outputs[&2]
+            .borrow_mut()
+            .update_non_exclusive_area(1920, 30, 1920, 1050);
+        add_window(&mut ctx, 10, 2, (2100, 200, 400, 300));
+        {
+            let mut w = ctx.windows[&10].borrow_mut();
+            w.decoration = Some(WindowDecoration::Ssd);
+            w.snap_state = Some(super::super::window::SnapState::Left);
+        }
+        let (left, top, right, _) = ctx.frame_insets(&ctx.windows[&10].borrow());
+
+        ctx.grow_to_output_edges(10, Edges::Top | Edges::Right);
+        let w = ctx.windows[&10].borrow();
+        // The frame reaches from the bar at y = 30 to the right edge of the
+        // output, at x = 3840.
+        assert_eq!((w.x - left, w.y - top), (2100 - left, 30));
+        let (width, height) = w.proposed_dimensions();
+        assert_eq!((w.x + width + right, w.y + height), (3840, 500));
+        // Grown, it floats at its new size.
+        assert_eq!(w.snap_state, None);
     }
 
     #[test]

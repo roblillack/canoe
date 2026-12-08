@@ -4,6 +4,7 @@ mod app_info;
 mod context;
 mod desktop;
 mod font;
+mod geometry;
 mod menu;
 mod output;
 mod render;
@@ -23,9 +24,10 @@ pub use desktop::{
     desktop_input_area, regular_weight_font_query, ClientIcon, DesktopSurface, IconTheme,
     CLIENT_ICON_MAX_EDGE, ICON_SIZE,
 };
+pub use geometry::Rect;
 pub use menu::{IconMenuEntry, MenuItem, MenuMark, MenuTheme, WindowMenu};
 pub use output::{Output, OutputId};
-pub use seat::{PointerTarget, Seat, SeatId, DOUBLE_CLICK};
+pub use seat::{Click, PointerTarget, Seat, SeatId};
 pub use shadow::WindowShadow;
 pub use shield::ShieldSurface;
 pub use titlebar::Titlebar;

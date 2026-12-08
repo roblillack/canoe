@@ -4,11 +4,11 @@ use crate::binding::Direction;
 use crate::config::UiConfig;
 use std::hash::{Hash, Hasher};
 
+use super::geometry::Rect;
 use super::render::{ColorGlyphs, Renderer};
 use super::scale::{FractionalSurface, Origin, Scale};
 use super::shadow::{draw_shadow_soft, SoftShadowRect};
 use super::surface::{Buffer, LayerSurface, Region, Surface};
-use super::titlebar::Rect;
 use super::{font, OutputId, WindowId};
 
 /// Menu entry data.

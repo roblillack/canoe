@@ -123,6 +123,7 @@ The other shortcuts keep working while an icon is selected.
 | Drag titlebar | Move window |
 | Double-click titlebar | Maximize/restore window |
 | Drag window edges | Resize window |
+| Double-click window edge | Grow window to that edge of the screen |
 | `Super+Left Drag` | Move window (anywhere) |
 | `Super+Right Drag` | Resize window (anywhere) |
 
