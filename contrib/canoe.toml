@@ -22,7 +22,8 @@
 
 # Programs Canoe launches. Each is a program name or an argv array. A plain
 # string is not run through a shell, so pass arguments as an array, e.g.
-# lock_cmd = ["swaylock", "-f", "-c", "000000"].
+# lock_cmd = ["swaylock", "-f", "-c", "000000"]. lock_cmd = [] means no
+# locker: nothing locks the screen, and sleep isn't held off for one.
 #launcher_cmd = "fuzzel"
 #terminal_cmd = "foot"
 #lock_cmd = "swaylock"

@@ -12,12 +12,15 @@
 //! - `loginctl lock-session` (the session's `Lock` signal) starts
 //!   `lock_cmd`, unless a locker is up already. `Unlock` is ignored: an
 //!   ext-session-lock is only ever unlocked by its locker.
-//! - Canoe holds off sleep with a delay inhibitor. Before the system
-//!   sleeps (`PrepareForSleep(true)`), it starts the locker and lets go of
-//!   the inhibitor once every output shows the lock, so the desktop doesn't
-//!   flash up on waking; or after [`SLEEP_LOCK_TIMEOUT`], within logind's
-//!   `InhibitDelayMaxSec`. On waking it takes the inhibitor again and starts
-//!   the outputs over, as some drivers (NVIDIA's) leave them dark.
+//! - With a locker (`lock_cmd` isn't empty), Canoe holds off sleep with a
+//!   delay inhibitor. Before the system sleeps (`PrepareForSleep(true)`),
+//!   it starts the locker and lets go of the inhibitor once every output
+//!   shows the lock, so the desktop doesn't flash up on waking; or after
+//!   [`SLEEP_LOCK_TIMEOUT`], within logind's `InhibitDelayMaxSec`. On
+//!   waking it takes the inhibitor again. Without a locker, sleep isn't
+//!   delayed at all.
+//! - On waking, Canoe starts the outputs over, as some drivers (NVIDIA's)
+//!   leave them dark.
 //!
 //! The session is the one named by `XDG_SESSION_ID`, the one libseat took
 //! the seat for. Without it, or if logind doesn't know it, logind picks the
@@ -124,7 +127,6 @@ impl Logind {
             watch_sleep(logind.connection.clone(), logind.sender.clone()),
             "canoe logind sleep",
         );
-        logind.inhibit_sleep();
         Ok(logind)
     }
 
@@ -290,9 +292,34 @@ impl State {
             Ok(logind) => self.logind = Some(logind),
             Err(e) => eprintln!("canoe: logind unavailable: {e}"),
         }
+        self.apply_lock_config();
+    }
+
+    /// Whether there is a locker to run: `lock_cmd` isn't empty.
+    fn has_locker(&self) -> bool {
+        !self.context.borrow().config.lock_cmd.is_empty()
+    }
+
+    /// Hold off sleep while there is a locker to run before it, and only
+    /// then: without one, sleep isn't delayed at all.
+    pub fn apply_lock_config(&mut self) {
+        let has_locker = self.has_locker();
+        let Some(logind) = self.logind.as_mut() else {
+            return;
+        };
+        // Waking takes the inhibitor again, as this says.
+        if logind.preparing_sleep {
+            return;
+        }
+        if !has_locker {
+            logind.sleep_inhibitor = None;
+        } else if logind.sleep_inhibitor.is_none() {
+            logind.inhibit_sleep();
+        }
     }
 
     fn logind_message(&mut self, message: Message) {
+        let has_locker = self.has_locker();
         let Some(logind) = self.logind.as_mut() else {
             return;
         };
@@ -307,7 +334,7 @@ impl State {
             // An inhibitor asked for while already preparing to sleep is
             // let go right away: closing it is all it is good for.
             Message::SleepInhibitor(fd) => {
-                if !logind.preparing_sleep {
+                if !logind.preparing_sleep && has_locker {
                     logind.sleep_inhibitor = Some(fd);
                 }
             }
@@ -324,9 +351,13 @@ impl State {
         }
     }
 
-    /// Run `lock_cmd`, unless a locker has the session already: what
-    /// `loginctl lock-session`, the lock binding and `canoe lock` do.
+    /// Run `lock_cmd`, unless a locker has the session already or there is
+    /// none to run: what `loginctl lock-session`, the lock binding and
+    /// `canoe lock` do.
     pub fn start_locker(&mut self) -> Result<(), String> {
+        if !self.has_locker() {
+            return Err("there is no screen locker: lock_cmd is empty".to_string());
+        }
         let locked = self.lock_state != LockState::Unlocked
             || self
                 .session_lock
@@ -415,7 +446,7 @@ impl State {
             return;
         };
         logind.preparing_sleep = false;
-        logind.inhibit_sleep();
+        self.apply_lock_config();
         super::backend::udev::reclaim_display(self);
     }
 }

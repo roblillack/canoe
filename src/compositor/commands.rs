@@ -98,6 +98,7 @@ impl State {
         self.apply_sway_emulation();
         self.apply_kwin_emulation();
         self.apply_idle_config();
+        self.apply_lock_config();
         self.update_x11_settings();
         self.schedule_wm();
     }

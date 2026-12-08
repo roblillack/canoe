@@ -118,7 +118,8 @@ CONFIGURATION) overrides a shortcut.
 : Open the application launcher (**launcher_cmd**, default **fuzzel**).
 
 **Super+L**
-: Lock the screen (**lock_cmd**, default **swaylock**).
+: Lock the screen (**lock_cmd**, default **swaylock**; empty for no
+  locker).
 
 **Super+W**
 : Close the focused window.

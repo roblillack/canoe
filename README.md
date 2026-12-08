@@ -357,12 +357,15 @@ terminal_cmd = "alacritty"
 terminal_cmd = ["wezterm", "start"]
 ```
 
-The screen locker defaults to `swaylock`. Override it the same way:
+The screen locker defaults to `swaylock`. Override it the same way, or set it
+empty for no locker at all, so nothing locks the screen:
 
 ```toml
 lock_cmd = "swaylock"
 # Or with arguments:
 lock_cmd = ["swaylock", "-f", "-c", "000000"]
+# Or never lock:
+lock_cmd = []
 ```
 
 ### Startup commands
