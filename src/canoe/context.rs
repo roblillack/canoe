@@ -1732,102 +1732,83 @@ impl Context {
         }
     }
 
-    /// Start move/resize based on pointer location within the window frame
-    /// when `button` is pressed on it
+    /// `button` went down on a window: on the edges of its frame it starts a
+    /// resize, and on its titlebar a move.
     pub fn handle_window_interaction(&mut self, seat_id: SeatId, window_id: WindowId, button: u32) {
-        let seat = match self.seats.get(&seat_id) {
-            Some(seat) => seat.clone(),
-            None => return,
-        };
-        let window = match self.windows.get(&window_id) {
-            Some(window) => window.clone(),
-            None => return,
-        };
-
-        let (px, py) = {
-            let seat_ref = seat.borrow();
-            (seat_ref.pointer_x, seat_ref.pointer_y)
-        };
-
-        let (x, y, width, height, has_titlebar, swallow_top, is_resizable, show_min, show_max) = {
-            let w = window.borrow();
-            (
-                w.x,
-                w.y,
-                w.width,
-                w.height,
-                w.decoration == Some(WindowDecoration::Ssd),
-                w.swallow_top,
-                w.is_resizable(),
-                w.has_minimize_button(),
-                w.has_maximize_button(),
-            )
-        };
-
-        let border_width = self.config.ui.border_width;
-        let titlebar_height = super::titlebar::titlebar_height(&self.config.ui);
-        let swallow_top = swallow_top.max(0);
-        let frame_x = x - border_width;
-        let frame_y = y - border_width - titlebar_height + swallow_top;
-        let frame_width = width + border_width * 2;
-        let frame_height = height + border_width * 2 + titlebar_height - swallow_top;
-        let edges = if !is_resizable {
-            0
-        } else {
-            calculate_resize_edges_near_border(
-                frame_x,
-                frame_y,
-                frame_width,
-                frame_height,
-                border_width,
-                px,
-                py,
-            )
-        };
-
-        if edges != 0 {
-            {
-                let mut w = window.borrow_mut();
-                w.float_for_resize();
-                w.start_resize(Rc::downgrade(&seat), edges);
-            }
-            seat.borrow().start_pointer_op();
-            self.update_cursor_for_seat(seat_id);
+        let (Some(seat), Some(window)) = (
+            self.seats.get(&seat_id).cloned(),
+            self.windows.get(&window_id).cloned(),
+        ) else {
             return;
-        }
-
-        if has_titlebar {
-            let titlebar_origin_x = x;
-            let titlebar_origin_y = y - titlebar_height + swallow_top;
-            let local_x = px - titlebar_origin_x;
-            let local_y = py - titlebar_origin_y;
-
-            if local_x >= 0 && local_x < width && local_y >= 0 && local_y < titlebar_height {
-                let titlebar_height = super::titlebar::titlebar_height(&self.config.ui);
-                let buttons =
-                    super::titlebar::button_rects(width, titlebar_height, show_min, show_max);
-
-                let on_button = buttons.close.contains(local_x, local_y)
-                    || buttons
-                        .hide
-                        .map(|r| r.contains(local_x, local_y))
-                        .unwrap_or(false)
-                    || buttons
-                        .maximize
-                        .map(|r| r.contains(local_x, local_y))
-                        .unwrap_or(false);
-                if on_button {
-                    return;
-                }
-
-                press_titlebar(&seat, &window, button);
-                return;
-            }
-        }
-
-        if has_titlebar && point_in_titlebar(x, y + swallow_top, width, titlebar_height, px, py) {
+        };
+        let pointer = {
+            let seat = seat.borrow();
+            (seat.pointer_x, seat.pointer_y)
+        };
+        let edges = self.resize_edges_at(&window.borrow(), pointer);
+        if !edges.is_empty() {
+            self.start_border_resize(&seat, &window, edges);
+        } else if self.grabs_titlebar(&window.borrow(), pointer) {
             press_titlebar(&seat, &window, button);
         }
+    }
+
+    /// The edges of `w`'s frame that a press at `(px, py)` resizes. None if
+    /// `w` isn't resizable.
+    fn resize_edges_at(&self, w: &Window, (px, py): (i32, i32)) -> Edges {
+        if !w.is_resizable() {
+            return Edges::empty();
+        }
+        let border_width = self.config.ui.border_width;
+        let titlebar_height = super::titlebar::titlebar_height(&self.config.ui);
+        let swallow_top = w.swallow_top.max(0);
+        Edges::from_bits_truncate(calculate_resize_edges_near_border(
+            w.x - border_width,
+            w.y - border_width - titlebar_height + swallow_top,
+            w.width + border_width * 2,
+            w.height + border_width * 2 + titlebar_height - swallow_top,
+            border_width,
+            px,
+            py,
+        ))
+    }
+
+    /// Whether a press at `(px, py)` grabs `w`'s titlebar to move it: it is
+    /// on the titlebar, but not on one of its buttons.
+    fn grabs_titlebar(&self, w: &Window, (px, py): (i32, i32)) -> bool {
+        let Some(WindowDecoration::Ssd) = w.decoration else {
+            return false;
+        };
+        let titlebar_height = super::titlebar::titlebar_height(&self.config.ui);
+        let swallow_top = w.swallow_top.max(0);
+        let on_button = super::titlebar::button_at(
+            w.width,
+            0,
+            px - w.x,
+            py - (w.y - titlebar_height + swallow_top),
+            titlebar_height,
+            w.has_minimize_button(),
+            w.has_maximize_button(),
+        )
+        .is_some();
+        point_in_titlebar(w.x, w.y + swallow_top, w.width, titlebar_height, px, py) && !on_button
+    }
+
+    /// Starts resizing a window by the `edges` of its frame.
+    fn start_border_resize(
+        &mut self,
+        seat: &Rc<RefCell<Seat>>,
+        window: &Rc<RefCell<Window>>,
+        edges: Edges,
+    ) {
+        {
+            let mut w = window.borrow_mut();
+            w.float_for_resize();
+            w.start_resize(Rc::downgrade(seat), edges.bits());
+        }
+        seat.borrow().start_pointer_op();
+        let seat_id = seat.borrow().id;
+        self.update_cursor_for_seat(seat_id);
     }
 
     /// Restore a window being moved from maximized or snapped by `anchor`,
@@ -5750,6 +5731,23 @@ mod tests {
             fit_new_window((40, 60, 1920, 1080), insets, area),
             (2, 30, true)
         );
+    }
+
+    #[test]
+    fn titlebar_is_grabbed_away_from_its_buttons() {
+        let ctx = Context::new(false);
+        let mut w = Window::new(10);
+        w.decoration = Some(WindowDecoration::Ssd);
+        w.set_position(100, 100);
+        w.update_dimensions(400, 300);
+        let titlebar = super::super::titlebar::titlebar_height(&ctx.config.ui);
+        let middle = (300, 100 - titlebar / 2);
+        assert!(ctx.grabs_titlebar(&w, middle));
+        // The close button is at the left end of the titlebar.
+        assert!(!ctx.grabs_titlebar(&w, (101, 100 - titlebar / 2)));
+        assert!(!ctx.grabs_titlebar(&w, (300, 150)));
+        w.decoration = Some(WindowDecoration::Csd);
+        assert!(!ctx.grabs_titlebar(&w, middle));
     }
 
     #[test]
