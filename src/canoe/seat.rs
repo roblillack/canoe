@@ -154,6 +154,11 @@ impl Seat {
         }
     }
 
+    /// The pointer position `(x, y)`.
+    pub fn pointer(&self) -> (i32, i32) {
+        (self.pointer_x, self.pointer_y)
+    }
+
     /// Update pointer position
     pub fn update_pointer_position(&mut self, x: i32, y: i32) {
         self.pointer_x = x;
