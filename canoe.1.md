@@ -33,8 +33,8 @@ Programs Canoe launches find it through **DISPLAY**.
 # OPTIONS
 
 **-n**, **\-\-no-config**
-: Ignore *~/.config/canoe/canoe.toml* and use the built-in defaults. Reloads
-  keep honoring this.
+: Ignore *canoe.toml* and use the built-in defaults.
+  Reloads keep honoring this.
 
 **-s** *COMMAND*, **\-\-startup**=*COMMAND*
 : Run *COMMAND* in the session once it is up, after the configuration's
@@ -239,8 +239,9 @@ of its **WM_CLASS**.
 
 # CONFIGURATION
 
-Canoe reads *~/.config/canoe/canoe.toml*. Every setting is optional. If the
-file can't be parsed, Canoe ignores all of it and uses the built-in defaults.
+Canoe reads *$XDG_CONFIG_HOME/canoe/canoe.toml*, which is
+*~/.config/canoe/canoe.toml* when **XDG_CONFIG_HOME** isn't set.
+Every setting is optional. If the file can't be parsed, Canoe ignores all of it and uses the built-in defaults.
 Run **canoe reload** or send **SIGHUP** to re-read it without restarting. A sample listing every
 setting with its default comes with Canoe as *contrib/canoe.toml*.
 
@@ -528,8 +529,8 @@ Programs Canoe launches see **WAYLAND_DISPLAY** naming its socket,
 
 # FILES
 
-*~/.config/canoe/canoe.toml*
-: The configuration file.
+*$XDG_CONFIG_HOME/canoe/canoe.toml*
+: The configuration file. **XDG_CONFIG_HOME** defaults to *~/.config*.
 
 *~/.config/canoe/icons/*
 : Icons for minimized windows, named *APP-ID.svg* or *APP-ID.png*.

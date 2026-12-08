@@ -10,6 +10,11 @@ While pre-1.0, the minor version is bumped for breaking changes.
 
 ## [Unreleased] - ReleaseDate
 
+### Changed
+
+- Canoe reads its configuration from `$XDG_CONFIG_HOME/canoe/canoe.toml`.
+  Without `XDG_CONFIG_HOME` that is still `~/.config/canoe/canoe.toml`.
+
 ## [0.7.0] - 2026-12-04
 
 ### [A Canoe without a River](https://github.com/roblillack/canoe/discussions/83)

@@ -52,6 +52,9 @@ xkbcommon = "0.8"
 # Signal handling and system
 nix = { version = "0.29", features = ["signal", "process", "poll", "fs"] }
 
+# Where the configuration lives (XDG_CONFIG_HOME). No dependencies of its own.
+xdg = "3"
+
 # Font files are mapped rather than read
 memmap2 = "0.9"
 

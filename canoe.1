@@ -29,8 +29,7 @@ Programs Canoe launches find it through \f[B]DISPLAY\f[R].
 .SH OPTIONS
 .TP
 \f[B]\-n\f[R], \f[B]\-\-no\-config\f[R]
-Ignore \f[I]\(ti/.config/canoe/canoe.toml\f[R] and use the built\-in
-defaults.
+Ignore \f[I]canoe.toml\f[R] and use the built\-in defaults.
 Reloads keep honoring this.
 .TP
 \f[B]\-s\f[R] \f[I]COMMAND\f[R], \f[B]\-\-startup\f[R]=\f[I]COMMAND\f[R]
@@ -249,7 +248,9 @@ tooltip and a menu, with Canoe\(cqs experimental
 \f[B]xx\-iconlet\-v1\f[R] protocol.
 An X11 window\(cqs app id is the class of its \f[B]WM_CLASS\f[R].
 .SH CONFIGURATION
-Canoe reads \f[I]\(ti/.config/canoe/canoe.toml\f[R].
+Canoe reads \f[I]$XDG_CONFIG_HOME/canoe/canoe.toml\f[R], which is
+\f[I]\(ti/.config/canoe/canoe.toml\f[R] when \f[B]XDG_CONFIG_HOME\f[R]
+isn\(cqt set.
 Every setting is optional.
 If the file can\(cqt be parsed, Canoe ignores all of it and uses the
 built\-in defaults.
@@ -566,8 +567,9 @@ Programs Canoe launches see \f[B]WAYLAND_DISPLAY\f[R] naming its socket,
 \f[B][env]\f[R] table.
 .SH FILES
 .TP
-\f[I]\(ti/.config/canoe/canoe.toml\f[R]
+\f[I]$XDG_CONFIG_HOME/canoe/canoe.toml\f[R]
 The configuration file.
+\f[B]XDG_CONFIG_HOME\f[R] defaults to \f[I]\(ti/.config\f[R].
 .TP
 \f[I]\(ti/.config/canoe/icons/\f[R]
 Icons for minimized windows, named \f[I]APP\-ID.svg\f[R] or

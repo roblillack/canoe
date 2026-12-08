@@ -32,7 +32,7 @@ rm -rf "$BASE"; mkdir -p "$BASE/rt" "$BASE/home/.config/canoe" "$OUT"
 chmod 700 "$BASE/rt"
 cfg="${SCENARIO%.*}.toml"
 [ -f "$cfg" ] && cp "$cfg" "$BASE/home/.config/canoe/canoe.toml"
-export XDG_RUNTIME_DIR=$BASE/rt HOME=$BASE/home OUT
+export XDG_RUNTIME_DIR=$BASE/rt HOME=$BASE/home XDG_CONFIG_HOME=$BASE/home/.config OUT
 unset WAYLAND_DISPLAY DISPLAY
 PIDS=()
 cleanup() { for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null; done; pkill -P $$ 2>/dev/null; }

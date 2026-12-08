@@ -317,12 +317,14 @@ emulate_kwin = true   # Spectacle
 
 ## Configuration
 
-Canoe reads `~/.config/canoe/canoe.toml`. After editing it, run `canoe reload`
-to re-read it without restarting; this refreshes the theme, desktop, window
-rules, and key bindings. If the file has errors, they are printed and the
-configuration in use stays as it is. (`SIGHUP`, e.g. `pkill -HUP canoe`,
-reloads too, but falls back to the defaults on errors.) Pass `--no-config` to
-ignore the file and use the built-in defaults (reloads keep honoring this).
+Canoe reads `$XDG_CONFIG_HOME/canoe/canoe.toml`, which is
+`~/.config/canoe/canoe.toml` when `XDG_CONFIG_HOME` isn't set. After editing
+it, run `canoe reload` to re-read it without restarting; this refreshes the
+theme, desktop, window rules, and key bindings. If the file has errors, they
+are printed and the configuration in use stays as it is. (`SIGHUP`, e.g.
+`pkill -HUP canoe`, reloads too, but falls back to the defaults on errors.)
+Pass `--no-config` to ignore the file and use the built-in defaults (reloads
+keep honoring this).
 
 [`contrib/canoe.toml`](contrib/canoe.toml) lists every setting with its
 default and is a good starting point for your own configuration;
