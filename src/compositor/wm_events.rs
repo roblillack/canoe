@@ -1176,6 +1176,7 @@ impl State {
                             );
                         }
                     }
+                    let (dx, dy) = context.resist_op_delta(&w, dx, dy);
                     w.apply_op_delta(dx, dy);
                 }
             }

@@ -1851,6 +1851,25 @@ impl Context {
         }
     }
 
+    /// Applies edge resistance to the move or resize `w` is in.
+    ///
+    /// `(dx, dy)` is how far the pointer has moved since the operation
+    /// began. Returns how far the window should move. Window edges stop at
+    /// the edges of outputs and of the area left free by bars.
+    /// See [`super::edge_resistance`].
+    pub(crate) fn resist_op_delta(&self, w: &Window, dx: i32, dy: i32) -> (i32, i32) {
+        let Some((frame, edges)) = w.operation_frame(&self.config.ui) else {
+            return (dx, dy);
+        };
+        let areas = self
+            .outputs
+            .values()
+            .map(|output| output.borrow())
+            .filter(|output| output.width > 0 && output.height > 0)
+            .flat_map(|output| output.edge_areas());
+        super::edge_resistance::resist(frame, edges, (dx, dy), areas, self.config.edge_resistance)
+    }
+
     /// Minimize a window. If it had focus, the most recently focused window
     /// still shown on the output gets it.
     pub(crate) fn hide_window(&mut self, window_id: WindowId) {

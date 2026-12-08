@@ -126,6 +126,16 @@ The other shortcuts keep working while an icon is selected.
 | `Super+Left Drag` | Move window (anywhere) |
 | `Super+Right Drag` | Resize window (anywhere) |
 
+While you move or resize a window, the window stops at the edges of the screen
+until you drag them 20 pixels further. A window moved from one monitor to another
+stops at the edge of the first, and again once it is all on the second.
+The `edge_resistance` setting controls the amount of resistance, or turns it off.
+
+```toml
+edge_resistance = 40     # logical pixels
+edge_resistance = false  # or 0
+```
+
 ## Multiple Outputs
 
 Windows belong to the output they were opened or last moved on, and keep

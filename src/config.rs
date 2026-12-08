@@ -7,6 +7,7 @@ use regex::Regex;
 use serde::de::{self, Deserializer};
 use serde::Deserialize;
 use std::collections::HashMap;
+use std::num::NonZero;
 use std::path::PathBuf;
 
 /// Mouse button codes (Linux input event codes)
@@ -293,6 +294,9 @@ pub struct Config {
     pub main_modifier: MainModifier,
     /// Which windows the window lists show.
     pub window_list_scope: WindowListScope,
+    /// The edge resistance distance, in logical pixels. `None` turns edge
+    /// resistance off.
+    pub edge_resistance: Option<NonZero<u32>>,
 
     pub keyboard: KeyboardConfig,
     /// Pointer acceleration of mice, trackballs and trackpoints.
@@ -462,6 +466,7 @@ impl Default for Config {
             remember_outputs: true,
             main_modifier: MainModifier::default(),
             window_list_scope: WindowListScope::default(),
+            edge_resistance: DEFAULT_EDGE_RESISTANCE,
 
             keyboard: KeyboardConfig::default(),
             mouse: PointerConfig::default(),
@@ -477,6 +482,9 @@ impl Default for Config {
         }
     }
 }
+
+/// The default edge resistance distance, in logical pixels.
+const DEFAULT_EDGE_RESISTANCE: Option<NonZero<u32>> = NonZero::new(20);
 
 /// XCursor theme used when nothing else names one.
 const DEFAULT_XCURSOR_THEME: &str = "default";
@@ -651,6 +659,7 @@ struct FileConfig {
     env: Option<HashMap<String, String>>,
     main_modifier: Option<MainModifier>,
     window_list_scope: Option<WindowListScope>,
+    edge_resistance: Option<EdgeResistanceFile>,
     xcursor_theme: Option<String>,
     xcursor_size: Option<u32>,
     xwayland_hidpi: Option<bool>,
@@ -725,6 +734,16 @@ impl LayoutSwitchFile {
                 .map(LayoutSwitch::Index),
         }
     }
+}
+
+/// How `edge_resistance` is written in the config file: `true` for the
+/// default distance, `false` for off, or a distance in pixels. A distance
+/// of 0 also turns it off.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum EdgeResistanceFile {
+    Enabled(bool),
+    Distance(u32),
 }
 
 #[derive(Debug, Deserialize)]
@@ -1238,6 +1257,13 @@ impl Config {
         if let Some(scope) = file.window_list_scope {
             self.window_list_scope = scope;
         }
+        if let Some(resistance) = file.edge_resistance {
+            self.edge_resistance = match resistance {
+                EdgeResistanceFile::Enabled(true) => DEFAULT_EDGE_RESISTANCE,
+                EdgeResistanceFile::Enabled(false) => None,
+                EdgeResistanceFile::Distance(distance) => NonZero::new(distance),
+            };
+        }
         if let Some(name) = file.xcursor_theme {
             let name = name.trim();
             self.xcursor_theme = (!name.is_empty()).then(|| name.to_string());
@@ -1526,6 +1552,7 @@ mod tests {
         let defaults = Config::default();
         assert_eq!(config.main_modifier, defaults.main_modifier);
         assert_eq!(config.window_list_scope, defaults.window_list_scope);
+        assert_eq!(config.edge_resistance, defaults.edge_resistance);
         assert_eq!(config.launcher_cmd, defaults.launcher_cmd);
         assert_eq!(config.terminal_cmd, defaults.terminal_cmd);
         assert_eq!(config.lock_cmd, defaults.lock_cmd);
@@ -1599,6 +1626,22 @@ mod tests {
             MAX_ANIMATION_DURATION
         );
         assert!(toml::from_str::<FileConfig>("[ui]\nanimations_duration = -1\n").is_err());
+    }
+
+    #[test]
+    fn test_edge_resistance_config() {
+        assert_eq!(Config::default().edge_resistance, NonZero::new(20));
+        let parse = |contents: &str| {
+            let file_config = toml::from_str::<FileConfig>(contents).expect("parse config");
+            let mut config = Config::default();
+            config.apply(file_config);
+            config.edge_resistance
+        };
+        assert_eq!(parse("edge_resistance = 40\n"), NonZero::new(40));
+        assert_eq!(parse("edge_resistance = 0\n"), None);
+        assert_eq!(parse("edge_resistance = false\n"), None);
+        assert_eq!(parse("edge_resistance = true\n"), NonZero::new(20));
+        assert!(toml::from_str::<FileConfig>("edge_resistance = -1\n").is_err());
     }
 
     #[test]

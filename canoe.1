@@ -211,6 +211,12 @@ Bring its window back.
 .TP
 Right\-click a desktop icon
 Select it, and open its menu if its program gave it one.
+.PP
+While you move or resize a window, the window stops at the edges of the
+screen and of bars until you drag it \f[B]edge_resistance\f[R] pixels
+further.
+A window moved from one output to another stops at the edge of the
+first, and again once it is all on the second.
 .SH MULTIPLE OUTPUTS
 Windows belong to the output they were opened or last moved on, and keep
 their place on it when the output layout changes.
@@ -267,6 +273,12 @@ Default: \(lqsuper\(rq.
 Whether \f[B]Super+Tab\f[R], \f[B]Super+\(ga\f[R] and the window menu
 list the windows on the output they open on, or on every output.
 Default: \(lqoutput\(rq.
+.TP
+\f[B]edge_resistance\f[R] = \f[I]pixels\f[R] | true | false
+The edge resistance distance, in logical pixels (see MOUSE ACTIONS).
+true uses the default distance.
+false or 0 turns edge resistance off.
+Default: 20.
 .TP
 \f[B]launcher_cmd\f[R], \f[B]terminal_cmd\f[R], \f[B]lock_cmd\f[R]
 Programs for the launcher, terminal and screen locker shortcuts.

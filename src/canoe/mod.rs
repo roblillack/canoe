@@ -3,6 +3,7 @@
 mod app_info;
 mod context;
 mod desktop;
+pub mod edge_resistance;
 mod font;
 mod menu;
 mod output;

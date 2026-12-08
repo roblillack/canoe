@@ -347,6 +347,42 @@ impl Window {
         )
     }
 
+    /// The window's frame `(x, y, width, height)` when its current move or
+    /// resize began, and which of its edges the operation drags.
+    /// `None` when there is no operation.
+    pub fn operation_frame(
+        &self,
+        ui: &crate::config::UiConfig,
+    ) -> Option<((i32, i32, i32, i32), Edges)> {
+        // The size of the decorations on each side: how far the frame
+        // reaches past the content.
+        let (fx, fy, fw, fh) = self.frame_rect(ui);
+        let (left, top) = (self.x - fx, self.y - fy);
+        let (right, bottom) = (fw - self.width - left, fh - self.height - top);
+        match self.operator {
+            Operator::Move {
+                start_x, start_y, ..
+            } => Some(((start_x - left, start_y - top, fw, fh), Edges::all())),
+            Operator::Resize {
+                start_x,
+                start_y,
+                start_width,
+                start_height,
+                edges,
+                ..
+            } => Some((
+                (
+                    start_x - left,
+                    start_y - top,
+                    start_width + left + right,
+                    start_height + top + bottom,
+                ),
+                Edges::from_bits_truncate(edges),
+            )),
+            Operator::None => None,
+        }
+    }
+
     /// Check if window is visible on the given output
     pub fn is_visible_on(&self, output: &super::Output) -> bool {
         if self.hidden {
@@ -828,5 +864,43 @@ impl std::fmt::Debug for Window {
             .field("floating", &self.floating)
             .field("hidden", &self.hidden)
             .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::UiConfig;
+
+    /// A window with server-side decorations at (100, 100), 400x300.
+    fn window() -> Window {
+        let mut w = Window::new(1);
+        w.decoration = Some(WindowDecoration::Ssd);
+        w.set_position(100, 100);
+        w.width = 400;
+        w.height = 300;
+        w
+    }
+
+    #[test]
+    fn operation_frame_is_the_frame_where_the_move_began() {
+        let ui = UiConfig::default();
+        let mut w = window();
+        assert_eq!(w.operation_frame(&ui), None);
+
+        let start = w.frame_rect(&ui);
+        w.start_move(Weak::new(), RestoreAnchor::Pointer);
+        w.apply_op_delta(50, 20);
+        assert_ne!(w.frame_rect(&ui), start);
+        assert_eq!(w.operation_frame(&ui), Some((start, Edges::all())));
+    }
+
+    #[test]
+    fn operation_frame_of_a_resize_drags_the_grabbed_edges() {
+        let ui = UiConfig::default();
+        let mut w = window();
+        let start = w.frame_rect(&ui);
+        w.start_resize(Weak::new(), Edges::Right.bits());
+        assert_eq!(w.operation_frame(&ui), Some((start, Edges::Right)));
     }
 }
