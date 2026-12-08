@@ -10,6 +10,12 @@ While pre-1.0, the minor version is bumped for breaking changes.
 
 ## [Unreleased] - ReleaseDate
 
+### Added
+
+- A system-wide configuration in `/etc/xdg/canoe/canoe.toml`, or under
+  another directory of `XDG_CONFIG_DIRS`. Canoe reads it for users without a
+  configuration of their own.
+
 ### Changed
 
 - Canoe reads its configuration from `$XDG_CONFIG_HOME/canoe/canoe.toml`.

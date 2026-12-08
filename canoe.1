@@ -251,6 +251,12 @@ An X11 window\(cqs app id is the class of its \f[B]WM_CLASS\f[R].
 Canoe reads \f[I]$XDG_CONFIG_HOME/canoe/canoe.toml\f[R], which is
 \f[I]\(ti/.config/canoe/canoe.toml\f[R] when \f[B]XDG_CONFIG_HOME\f[R]
 isn\(cqt set.
+Without that file, Canoe reads the system\-wide one: the first
+\f[I]canoe/canoe.toml\f[R] in the directories of
+\f[B]XDG_CONFIG_DIRS\f[R], which is \f[I]/etc/xdg\f[R] by default.
+The two are not merged.
+A user\(cqs own file replaces the system\-wide one entirely, and what it
+leaves out is the built\-in default.
 Every setting is optional.
 If the file can\(cqt be parsed, Canoe ignores all of it and uses the
 built\-in defaults.
@@ -570,6 +576,10 @@ Programs Canoe launches see \f[B]WAYLAND_DISPLAY\f[R] naming its socket,
 \f[I]$XDG_CONFIG_HOME/canoe/canoe.toml\f[R]
 The configuration file.
 \f[B]XDG_CONFIG_HOME\f[R] defaults to \f[I]\(ti/.config\f[R].
+.TP
+\f[I]$XDG_CONFIG_DIRS/canoe/canoe.toml\f[R]
+The system\-wide configuration file, for users without one of their own.
+\f[B]XDG_CONFIG_DIRS\f[R] defaults to \f[I]/etc/xdg\f[R].
 .TP
 \f[I]\(ti/.config/canoe/icons/\f[R]
 Icons for minimized windows, named \f[I]APP\-ID.svg\f[R] or

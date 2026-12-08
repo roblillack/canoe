@@ -318,13 +318,18 @@ emulate_kwin = true   # Spectacle
 ## Configuration
 
 Canoe reads `$XDG_CONFIG_HOME/canoe/canoe.toml`, which is
-`~/.config/canoe/canoe.toml` when `XDG_CONFIG_HOME` isn't set. After editing
-it, run `canoe reload` to re-read it without restarting; this refreshes the
-theme, desktop, window rules, and key bindings. If the file has errors, they
-are printed and the configuration in use stays as it is. (`SIGHUP`, e.g.
-`pkill -HUP canoe`, reloads too, but falls back to the defaults on errors.)
-Pass `--no-config` to ignore the file and use the built-in defaults (reloads
-keep honoring this).
+`~/.config/canoe/canoe.toml` when `XDG_CONFIG_HOME` isn't set. Without that
+file, Canoe reads the system-wide one: the first `canoe/canoe.toml` in the
+directories of `XDG_CONFIG_DIRS`, which is `/etc/xdg` by default. The two are
+not merged. A user's own file replaces the system-wide one entirely, and what
+it leaves out is the built-in default.
+
+After editing the configuration, run `canoe reload` to re-read it without
+restarting; this refreshes the theme, desktop, window rules, and key bindings.
+If the file has errors, they are printed and the configuration in use stays as
+it is. (`SIGHUP`, e.g. `pkill -HUP canoe`, reloads too, but falls back to the
+defaults on errors.) Pass `--no-config` to ignore the file and use the
+built-in defaults (reloads keep honoring this).
 
 [`contrib/canoe.toml`](contrib/canoe.toml) lists every setting with its
 default and is a good starting point for your own configuration;
