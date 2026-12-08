@@ -186,6 +186,10 @@ Double-click the titlebar
 Drag a window edge
 : Resize the window.
 
+Double-click a window edge
+: Grow the window to that edge of its output, up to any bar there.
+  A corner grows both of its edges.
+
 **Super**+left drag
 : Move the window, wherever it is grabbed.
 

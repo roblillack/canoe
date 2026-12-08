@@ -4,7 +4,7 @@
 
 use crate::binding::{Action, PointerBinding, XkbBinding};
 use crate::config::{Mode, XCursorTheme};
-use crate::wm::{CursorShape, SeatHandle};
+use crate::wm::{CursorShape, Edges, SeatHandle};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Weak;
@@ -124,6 +124,9 @@ pub struct Seat {
     /// Clicks on the titlebars of windows
     pub titlebar_clicks: Clicks<WindowId>,
 
+    /// Clicks on the edges of window frames
+    pub edge_clicks: Clicks<(WindowId, Edges)>,
+
     /// Pending actions to execute during manage phase
     pub unhandled_actions: VecDeque<Action>,
 
@@ -155,6 +158,7 @@ impl Seat {
             close_clicks: Clicks::default(),
             icon_clicks: Clicks::default(),
             titlebar_clicks: Clicks::default(),
+            edge_clicks: Clicks::default(),
             unhandled_actions: VecDeque::new(),
             xkb_bindings: Vec::new(),
             pointer_bindings: Vec::new(),

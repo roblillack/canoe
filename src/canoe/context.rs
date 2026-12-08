@@ -16,7 +16,7 @@ use std::process::{Command, Stdio};
 use std::rc::{Rc, Weak};
 
 use super::{
-    MenuItem, Output, OutputId, Seat, SeatId, Window, WindowId, WindowMenu, WindowMenuMode,
+    MenuItem, Output, OutputId, Rect, Seat, SeatId, Window, WindowId, WindowMenu, WindowMenuMode,
 };
 
 /// Where a desktop icon found by app id comes from.
@@ -1726,7 +1726,7 @@ impl Context {
         let pointer = seat.borrow().pointer();
         let edges = self.resize_edges_at(&window.borrow(), pointer);
         if !edges.is_empty() {
-            self.start_resize(&seat, &window, edges);
+            self.press_border(&seat, &window, edges, button);
         } else if self.grabs_titlebar(&window.borrow(), pointer) {
             press_titlebar(&seat, &window, button);
         }
@@ -1771,6 +1771,28 @@ impl Context {
         )
         .is_some();
         point_in_titlebar(w.x, w.y + swallow_top, w.width, titlebar_height, px, py) && !on_button
+    }
+
+    /// `button` went down on the `edges` of a window's frame: a double-click
+    /// grows the window to those edges of its output, anything else starts
+    /// resizing it.
+    fn press_border(
+        &mut self,
+        seat: &Rc<RefCell<Seat>>,
+        window: &Rc<RefCell<Window>>,
+        edges: Edges,
+        button: u32,
+    ) {
+        let window_id = window.borrow().id;
+        let now = std::time::Instant::now();
+        let click = seat
+            .borrow_mut()
+            .edge_clicks
+            .press((window_id, edges), button, now);
+        match click {
+            super::Click::Double => self.grow_to_output_edges(window_id, edges),
+            super::Click::Single => self.start_resize(seat, window, edges),
+        }
     }
 
     /// Starts resizing a window by the `edges` of its frame, following the
@@ -2033,6 +2055,40 @@ impl Context {
             w.maximized = true;
             w.inform_maximized();
         }
+    }
+
+    /// Grows a window to the `edges` of its output.
+    ///
+    /// Each edge of the window's frame in `edges` moves to the same edge of
+    /// the output. The other edges stay where they are. Bars keep their
+    /// space: the window stops at the edges of the area they leave free.
+    fn grow_to_output_edges(&mut self, window_id: WindowId, edges: Edges) {
+        self.update_window_output_from_position(window_id);
+        let Some(window) = self.windows.get(&window_id) else {
+            return;
+        };
+        let mut w = window.borrow_mut();
+        let Some(area) = self
+            .output_for_window_rect(&w)
+            .and_then(|output_id| self.outputs.get(&output_id))
+            .map(|output| Rect::from(output.borrow().usable_area()))
+        else {
+            return;
+        };
+        // Grow the frame, then take the decorations back off.
+        let insets = self.frame_insets(&w);
+        let content = Rect::from((w.x, w.y, w.width, w.height));
+        let grown = content
+            .grow_by(insets)
+            .grow_to(&area, edges)
+            .shrink_by(insets);
+        // A size of 0 would let the window pick its own.
+        let (x, y) = (grown.x, grown.y);
+        let (width, height) = (grown.width.max(1), grown.height.max(1));
+        w.float_for_resize();
+        self.animate_window_to(&w, x, y, width, height);
+        w.set_position(x, y);
+        w.propose_dimensions(width, height);
     }
 
     fn unmaximize_for_move(&self, w: &mut Window, pointer_x: i32, pointer_y: i32, adjust_y: bool) {
@@ -5754,6 +5810,30 @@ mod tests {
     }
 
     #[test]
+    fn double_click_on_an_edge_grows_the_window_instead_of_resizing_it() {
+        let mut ctx = context_with_window_under((0, 0));
+        {
+            let mut w = ctx.windows[&10].borrow_mut();
+            w.set_position(100, 100);
+            w.update_dimensions(400, 300);
+        }
+        // On the left edge of the frame.
+        let border = ctx.config.ui.border_width;
+        ctx.seats[&0]
+            .borrow_mut()
+            .update_pointer_position(100 - border, 200);
+
+        ctx.handle_window_interaction(0, 10, crate::config::button::LEFT);
+        assert_eq!(resizing_edges(&ctx), Some(Edges::Left));
+        ctx.windows[&10].borrow_mut().end_operation();
+
+        ctx.handle_window_interaction(0, 10, crate::config::button::LEFT);
+        assert_eq!(resizing_edges(&ctx), None);
+        let w = ctx.windows[&10].borrow();
+        assert_eq!((w.x, w.proposed_dimensions()), (0, (500, 300)));
+    }
+
+    #[test]
     fn pointer_resize_grabs_the_corner_of_the_quarter_under_the_pointer() {
         let mut ctx = context_with_window_under((1500, 900));
         ctx.start_pointer_resize(0);
@@ -5763,6 +5843,31 @@ mod tests {
         let mut ctx = context_with_window_under((100, 100));
         ctx.start_pointer_resize(0);
         assert_eq!(resizing_edges(&ctx), Some(Edges::Top | Edges::Left));
+    }
+
+    #[test]
+    fn double_clicked_edge_grows_window_to_its_output_edge() {
+        let mut ctx = context_with_outputs(&[(1, 0, 0, 1920, 1080), (2, 1920, 0, 1920, 1080)]);
+        ctx.outputs[&2]
+            .borrow_mut()
+            .update_non_exclusive_area(1920, 30, 1920, 1050);
+        add_window(&mut ctx, 10, 2, (2100, 200, 400, 300));
+        {
+            let mut w = ctx.windows[&10].borrow_mut();
+            w.decoration = Some(WindowDecoration::Ssd);
+            w.snap_state = Some(super::super::window::SnapState::Left);
+        }
+        let (left, top, right, _) = ctx.frame_insets(&ctx.windows[&10].borrow());
+
+        ctx.grow_to_output_edges(10, Edges::Top | Edges::Right);
+        let w = ctx.windows[&10].borrow();
+        // The frame reaches from the bar at y = 30 to the right edge of the
+        // output, at x = 3840.
+        assert_eq!((w.x - left, w.y - top), (2100 - left, 30));
+        let (width, height) = w.proposed_dimensions();
+        assert_eq!((w.x + width + right, w.y + height), (3840, 500));
+        // Grown, it floats at its new size.
+        assert_eq!(w.snap_state, None);
     }
 
     #[test]
