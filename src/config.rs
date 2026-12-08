@@ -1142,6 +1142,11 @@ fn compile_regex(value: Option<String>) -> Option<Regex> {
     Regex::new(&pattern).ok()
 }
 
+/// Canoe's XDG base directories. Each path they give ends in `canoe/`.
+pub fn base_dirs() -> xdg::BaseDirectories {
+    xdg::BaseDirectories::with_prefix("canoe")
+}
+
 /// The configuration file in use, if there is one.
 ///
 /// The user's own file comes first: `~/.config/canoe/canoe.toml`, or
@@ -1149,7 +1154,7 @@ fn compile_regex(value: Option<String>) -> Option<Regex> {
 /// Without it, the system-wide file is used: the first `canoe/canoe.toml`
 /// in the directories of `XDG_CONFIG_DIRS`, which is `/etc/xdg` by default.
 fn config_path() -> Option<PathBuf> {
-    xdg::BaseDirectories::with_prefix("canoe").find_config_file("canoe.toml")
+    base_dirs().find_config_file("canoe.toml")
 }
 
 /// Turn the configured startup commands into argv vectors, dropping empty ones.

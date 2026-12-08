@@ -234,7 +234,9 @@ tools can choose it through Canoe\(cqs experimental
 .SH DESKTOP ICONS
 A minimized window\(cqs icon is the first of these that exists:
 .IP "1." 3
-\f[I]\(ti/.config/canoe/icons/APP\-ID.svg\f[R] or \f[I].png\f[R];
+\f[I]$XDG_CONFIG_HOME/canoe/icons/APP\-ID.svg\f[R] or \f[I].png\f[R],
+and then \f[I]canoe/icons/\f[R] in the directories of
+\f[B]XDG_CONFIG_DIRS\f[R];
 .IP "2." 3
 the icon the program set for the window (xdg\-toplevel\-icon);
 .IP "3." 3
@@ -581,9 +583,10 @@ The configuration file.
 The system\-wide configuration file, for users without one of their own.
 \f[B]XDG_CONFIG_DIRS\f[R] defaults to \f[I]/etc/xdg\f[R].
 .TP
-\f[I]\(ti/.config/canoe/icons/\f[R]
+\f[I]\f[R]X\f[I]\f[R]D\f[I]\f[R]G\f[I]~\f[R]C\f[I]~\f[R]O\f[I]\f[R]N\f[I]\f[R]F\f[I]\f[R]I\f[I]\f[R]G\f[I]~\f[R]H\f[I]~\f[R]O\f[I]\f[R]M\f[I]\f[R]E\f[I]/\f[R]c\f[I]\f[R]a\f[I]\f[R]n\f[I]\f[R]o\f[I]\f[R]e\f[I]/\f[R]i\f[I]\f[R]c\f[I]\f[R]o\f[I]\f[R]n\f[I]\f[R]s\f[I]/*, *XDG_CONFIG_DIRS/canoe/icons/\f[R]
 Icons for minimized windows, named \f[I]APP\-ID.svg\f[R] or
 \f[I]APP\-ID.png\f[R].
+The user\(cqs own icon takes precedence over a system\-wide one.
 .TP
 \f[I]\(ti/.local/state/canoe/outputs.toml\f[R]
 Remembered output layouts.

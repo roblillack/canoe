@@ -634,7 +634,9 @@ Canoe draws the desktop on two layer-shell surfaces per output:
 
 A minimized window's icon is the first of these that exists:
 
-1. `~/.config/canoe/icons/<app-id>.svg` or `.png`, your own choice;
+1. `$XDG_CONFIG_HOME/canoe/icons/<app-id>.svg` or `.png`, your own choice
+   (`XDG_CONFIG_HOME` is `~/.config` by default), and then `canoe/icons/` in
+   the directories of `XDG_CONFIG_DIRS`, such as `/etc/xdg`;
 2. the icon the program set for the window (xdg-toplevel-icon), drawn from
    the images it sent or, if it sent none, looked up by name in the hicolor
    theme. Programs may change it at any time, and the desktop follows;

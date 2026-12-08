@@ -228,7 +228,8 @@ output tools can choose it through Canoe's experimental
 
 A minimized window's icon is the first of these that exists:
 
-1. *~/.config/canoe/icons/APP-ID.svg* or *.png*;
+1. *$XDG_CONFIG_HOME/canoe/icons/APP-ID.svg* or *.png*, and then
+   *canoe/icons/* in the directories of **XDG_CONFIG_DIRS**;
 2. the icon the program set for the window (xdg-toplevel-icon);
 3. the **Icon=** of the program's desktop entry, *APP-ID.desktop*;
 4. the first letter of the window's title.
@@ -540,8 +541,9 @@ Programs Canoe launches see **WAYLAND_DISPLAY** naming its socket,
 : The system-wide configuration file, for users without one of their own.
   **XDG_CONFIG_DIRS** defaults to */etc/xdg*.
 
-*~/.config/canoe/icons/*
+*$XDG_CONFIG_HOME/canoe/icons/*, *$XDG_CONFIG_DIRS/canoe/icons/*
 : Icons for minimized windows, named *APP-ID.svg* or *APP-ID.png*.
+  The user's own icon takes precedence over a system-wide one.
 
 *~/.local/state/canoe/outputs.toml*
 : Remembered output layouts.

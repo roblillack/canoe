@@ -22,7 +22,7 @@ use super::{
 /// Where a desktop icon found by app id comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum IconSource {
-    /// `~/.config/canoe/icons/`
+    /// `canoe/icons/` in the configuration directories
     User,
     /// The desktop entry named after the app id
     DesktopEntry,
