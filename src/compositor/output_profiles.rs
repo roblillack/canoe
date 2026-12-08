@@ -379,13 +379,7 @@ pub fn store_path(headless: bool) -> Option<PathBuf> {
     if headless {
         return None;
     }
-    let state_home = std::env::var_os("XDG_STATE_HOME")
-        .filter(|p| !p.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local").join("state"))
-        })?;
-    Some(state_home.join("canoe").join("outputs.toml"))
+    crate::config::base_dirs().get_state_file("outputs.toml")
 }
 
 // ----------------------------------------------------------------------
