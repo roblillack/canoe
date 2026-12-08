@@ -22,10 +22,11 @@ use smithay::reexports::wayland_server::{Client, Resource};
 use smithay::utils::{Logical, Point, Rectangle, Serial};
 use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::compositor::{
-    get_parent, is_sync_subsurface, with_states, CompositorClientState, CompositorHandler,
-    CompositorState, SurfaceAttributes,
+    add_blocker, add_pre_commit_hook, get_parent, is_sync_subsurface, with_states,
+    CompositorClientState, CompositorHandler, CompositorState, SurfaceAttributes,
 };
 use smithay::wayland::dmabuf::{DmabufHandler, DmabufState, ImportNotifier};
+use smithay::wayland::drm_syncobj::{DrmSyncobjCachedState, DrmSyncobjHandler, DrmSyncobjState};
 use smithay::wayland::foreign_toplevel_list::{ForeignToplevelListHandler, ForeignToplevelListState};
 use smithay::wayland::fractional_scale::{with_fractional_scale, FractionalScaleHandler};
 use smithay::wayland::idle_inhibit::IdleInhibitHandler;
@@ -92,6 +93,42 @@ impl CompositorHandler for State {
             return &xwayland.compositor_state;
         }
         &client.get_data::<ClientState>().unwrap().compositor_state
+    }
+
+    /// Hold back commits until the GPU has finished rendering the buffer,
+    /// for clients that say when that is through linux-drm-syncobj.
+    fn new_surface(&mut self, surface: &WlSurface) {
+        add_pre_commit_hook::<Self, _>(surface, |state, _dh, surface| {
+            let acquire_point = with_states(surface, |states| {
+                states
+                    .cached_state
+                    .get::<DrmSyncobjCachedState>()
+                    .pending()
+                    .acquire_point
+                    .clone()
+            });
+            let Some(acquire_point) = acquire_point else {
+                return;
+            };
+            let Some(client) = surface.client() else {
+                return;
+            };
+            match acquire_point.generate_blocker() {
+                Ok((blocker, source)) => {
+                    let inserted = state.loop_handle.insert_source(source, move |_, _, state| {
+                        let dh = state.display_handle.clone();
+                        state
+                            .client_compositor_state(&client)
+                            .blocker_cleared(state, &dh);
+                        Ok(())
+                    });
+                    if inserted.is_ok() {
+                        add_blocker(surface, blocker);
+                    }
+                }
+                Err(err) => eprintln!("canoe: failed to wait for a buffer to be rendered: {err}"),
+            }
+        });
     }
 
     fn commit(&mut self, surface: &WlSurface) {
@@ -212,6 +249,12 @@ impl DmabufHandler for State {
         } else {
             notifier.failed();
         }
+    }
+}
+
+impl DrmSyncobjHandler for State {
+    fn drm_syncobj_state(&mut self) -> Option<&mut DrmSyncobjState> {
+        self.syncobj_state.as_mut()
     }
 }
 
@@ -1093,6 +1136,7 @@ delegate_idle_inhibit!(State);
 delegate_pointer_constraints!(State);
 delegate_relative_pointer!(State);
 delegate_dmabuf!(State);
+smithay::delegate_drm_syncobj!(State);
 smithay::delegate_shm!(State);
 smithay::delegate_xwayland_shell!(State);
 smithay::delegate_xdg_toplevel_tag!(State);

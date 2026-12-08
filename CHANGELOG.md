@@ -10,6 +10,12 @@ While pre-1.0, the minor version is bumped for breaking changes.
 
 ## [Unreleased] - ReleaseDate
 
+### Added
+
+- `linux-drm-syncobj-v1`, so a window's new frame is shown only once its
+  program has finished rendering it. Without it, programs on NVIDIA GPUs
+  could show half-drawn frames, e.g. flickering text while typing.
+
 ## [0.7.0] - 2026-12-04
 
 ### [A Canoe without a River](https://github.com/roblillack/canoe/discussions/83)

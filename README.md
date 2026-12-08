@@ -720,7 +720,7 @@ xdg-activation, presentation-time,
 idle-notify and idle-inhibit, wlr-output-power-management,
 wlr-gamma-control (night-light tools such as wlsunset or gammastep), pointer
 constraints and relative pointer, virtual keyboard and pointer, linux-dmabuf,
-and X11 programs through Xwayland (with clipboard and primary selection
+linux-drm-syncobj (explicit sync, on the `udev` backend), and X11 programs through Xwayland (with clipboard and primary selection
 shared both ways).
 
 Missing:

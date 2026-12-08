@@ -403,6 +403,9 @@ pub struct State {
     /// Output layouts remembered per set of monitors.
     pub output_profiles: output_profiles::OutputProfiles,
     pub dmabuf: Option<handlers::DmabufGlobal>,
+    /// The linux-drm-syncobj global, when the DRM device can wait on
+    /// timeline points (udev backend only).
+    pub syncobj_state: Option<smithay::wayland::drm_syncobj::DrmSyncobjState>,
     pub popups: PopupManager,
     pub xwayland_shell_state: smithay::wayland::xwayland_shell::XWaylandShellState,
     /// The window manager of the Xwayland server, once it is up.
@@ -670,6 +673,7 @@ impl State {
             primary_output_state,
             output_profiles: Default::default(),
             dmabuf: None,
+            syncobj_state: None,
             popups: PopupManager::default(),
             xwayland_shell_state,
             xwm: None,
