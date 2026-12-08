@@ -27,7 +27,7 @@ pub use desktop::{
 pub use geometry::Rect;
 pub use menu::{IconMenuEntry, MenuItem, MenuMark, MenuTheme, WindowMenu};
 pub use output::{Output, OutputId};
-pub use seat::{PointerTarget, Seat, SeatId, DOUBLE_CLICK};
+pub use seat::{Click, PointerTarget, Seat, SeatId};
 pub use shadow::WindowShadow;
 pub use shield::ShieldSurface;
 pub use titlebar::Titlebar;

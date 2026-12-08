@@ -4521,16 +4521,10 @@ fn cursor_shape_for_edges(edges: u32) -> Option<CursorShape> {
 /// double-click (un)maximizes the window, anything else starts moving it.
 fn press_titlebar(seat: &Rc<RefCell<Seat>>, window: &Rc<RefCell<Window>>, button: u32) {
     let mut w = window.borrow_mut();
-    if button == crate::config::button::LEFT {
-        let now = std::time::Instant::now();
-        let mut seat_mut = seat.borrow_mut();
-        let double = seat_mut
-            .last_titlebar_click
-            .take()
-            .is_some_and(|(id, when)| {
-                id == w.id && now.duration_since(when) <= super::DOUBLE_CLICK
-            });
-        if double {
+    let now = std::time::Instant::now();
+    let click = seat.borrow_mut().titlebar_clicks.press(w.id, button, now);
+    match click {
+        super::Click::Double => {
             if w.has_maximize_button() {
                 let event = if w.maximized {
                     super::window::WindowEvent::Unmaximize
@@ -4539,13 +4533,13 @@ fn press_titlebar(seat: &Rc<RefCell<Seat>>, window: &Rc<RefCell<Window>>, button
                 };
                 w.queue_event(event);
             }
-            return;
         }
-        seat_mut.last_titlebar_click = Some((w.id, now));
+        super::Click::Single => {
+            w.floating = true;
+            w.start_move(Rc::downgrade(seat), super::window::RestoreAnchor::Top);
+            seat.borrow().start_pointer_op();
+        }
     }
-    w.floating = true;
-    w.start_move(Rc::downgrade(seat), super::window::RestoreAnchor::Top);
-    seat.borrow().start_pointer_op();
 }
 
 fn point_in_titlebar(x: i32, y: i32, width: i32, titlebar_height: i32, px: i32, py: i32) -> bool {
