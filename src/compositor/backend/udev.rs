@@ -28,6 +28,7 @@ use smithay::backend::drm::compositor::FrameFlags;
 use smithay::backend::drm::exporter::gbm::GbmFramebufferExporter;
 use smithay::backend::drm::output::{DrmOutput, DrmOutputManager, DrmOutputRenderElements};
 use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmEvent, DrmNode, NodeType};
+use smithay::backend::egl::context::ContextPriority;
 use smithay::backend::egl::{EGLContext, EGLDisplay};
 use smithay::backend::input::InputEvent;
 use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface};
@@ -263,7 +264,11 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
     let gbm = GbmDevice::new(fd)?;
 
     let display = unsafe { EGLDisplay::new(gbm.clone())? };
-    let context = EGLContext::new(&display)?;
+    // Ask the GPU to run Canoe's drawing ahead of programs' (a hint: drivers
+    // without EGL_IMG_context_priority, or that refuse it, run it at normal
+    // priority). Otherwise a program keeping the GPU busy makes every output
+    // miss refreshes, not only its own window.
+    let context = EGLContext::new_with_priority(&display, ContextPriority::High)?;
     let mut renderer = unsafe { GlesRenderer::new(context)? };
     let render_formats = renderer.egl_context().dmabuf_render_formats().clone();
 
