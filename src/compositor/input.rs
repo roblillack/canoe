@@ -364,9 +364,18 @@ impl State {
         time: u32,
         relative: Option<RelativeMotion>,
     ) {
+        self.idle_notifier_state.notify_activity(&self.seat);
+        self.move_pointer(location, time, relative);
+    }
+
+    fn move_pointer(
+        &mut self,
+        location: Point<f64, Logical>,
+        time: u32,
+        relative: Option<RelativeMotion>,
+    ) {
         let location = self.clamp_to_outputs(location);
         self.pointer_location = location;
-        self.idle_notifier_state.notify_activity(&self.seat);
         let pointer = self.seat.get_pointer().unwrap();
         let serial = SERIAL_COUNTER.next_serial();
 
@@ -562,11 +571,12 @@ impl State {
         self.on_pointer_motion(location, time, None);
     }
 
-    /// Give pointer focus to what is under the pointer again.
+    /// Give pointer focus to what is under the pointer again. This isn't
+    /// the user doing anything, so it doesn't count as activity.
     pub fn refresh_pointer_focus(&mut self) {
         let location = self.pointer_location;
         let time = self.start_time.elapsed().as_millis() as u32;
-        self.on_pointer_motion(location, time, None);
+        self.move_pointer(location, time, None);
     }
 
     pub fn on_pointer_button(&mut self, button: u32, pressed: bool, time: u32) {
