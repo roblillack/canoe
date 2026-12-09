@@ -246,7 +246,8 @@ Without that file, Canoe reads the system-wide one: the first
 *canoe/canoe.toml* in the directories of **XDG_CONFIG_DIRS**, which is
 */etc/xdg* by default. The two are not merged. A user's own file replaces
 the system-wide one entirely, and what it leaves out is the built-in default.
-Every setting is optional. If the file can't be parsed, Canoe ignores all of it and uses the built-in defaults.
+Every setting is optional. If the file can't be parsed, Canoe ignores all of
+it and uses the built-in defaults.
 Run **canoe reload** or send **SIGHUP** to re-read it without restarting. A sample listing every
 setting with its default comes with Canoe as *contrib/canoe.toml*.
 
@@ -541,7 +542,7 @@ Programs Canoe launches see **WAYLAND_DISPLAY** naming its socket,
 : The system-wide configuration file, for users without one of their own.
   **XDG_CONFIG_DIRS** defaults to */etc/xdg*.
 
-*$XDG_CONFIG_HOME/canoe/icons/*, *$XDG_CONFIG_DIRS/canoe/icons/*
+*\$XDG_CONFIG_HOME/canoe/icons/*, *\$XDG_CONFIG_DIRS/canoe/icons/*
 : Icons for minimized windows, named *APP-ID.svg* or *APP-ID.png*.
   The user's own icon takes precedence over a system-wide one.
 
