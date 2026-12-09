@@ -29,6 +29,9 @@ While pre-1.0, the minor version is bumped for breaking changes.
 - The screen locker gets the pointer as soon as the screen locks, so it can
   hide the cursor, instead of the cursor of the window underneath staying on
   the lock screen until the pointer moves. (#117)
+- Windows no longer look active after a click gives a layer surface, like a
+  dock or sticky notes, the keyboard. A click on the desktop takes it back.
+  (#125)
 
 ## [0.7.0] - 2026-12-04
 
