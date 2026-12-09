@@ -980,6 +980,9 @@ impl SessionLockHandler for State {
             output.lock_surface = None;
         }
         self.session_locked_changed(false);
+        // Hand the pointer back to whatever is under it now, rather than on
+        // its next move.
+        self.refresh_pointer_focus();
     }
 
     fn new_surface(&mut self, surface: LockSurface, output: WlOutput) {
@@ -1004,6 +1007,10 @@ impl SessionLockHandler for State {
             Some(surface.wl_surface().clone().into()),
             Serial::from(0),
         );
+        // Take the pointer away from the window underneath right away, so
+        // the locker gets to pick the cursor without waiting for the
+        // pointer to move.
+        self.refresh_pointer_focus();
         self.check_lock_complete();
         self.queue_redraw_all();
     }

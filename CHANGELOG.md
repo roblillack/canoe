@@ -21,6 +21,9 @@ While pre-1.0, the minor version is bumped for breaking changes.
 - Programs drawing on the GPU no longer show half-drawn frames: Canoe waits
   until a buffer is drawn before showing it. On NVIDIA, this takes programs
   using explicit sync. (#118)
+- The screen locker gets the pointer as soon as the screen locks, so it can
+  hide the cursor, instead of the cursor of the window underneath staying on
+  the lock screen until the pointer moves. (#117)
 
 ## [0.7.0] - 2026-12-04
 
