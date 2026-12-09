@@ -22,7 +22,7 @@ While pre-1.0, the minor version is bumped for breaking changes.
   until a buffer is drawn before showing it. On NVIDIA, this takes programs
   using explicit sync. (#118)
 - Programs keeping the GPU busy make the screen miss fewer refreshes: Canoe
-  draws with a high-priority GPU context.
+  draws with a high-priority GPU context. (#123)
 
 ## [0.7.0] - 2026-12-04
 
