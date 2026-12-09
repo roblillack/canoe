@@ -106,7 +106,7 @@ Usage: canoe [OPTIONS]       Start a session
                                WAYLAND_DISPLAY names)
 
 Options:
-  -n, --no-config   Ignore ~/.config/canoe/canoe.toml and use built-in defaults
+  -n, --no-config   Ignore canoe.toml and use built-in defaults
   -s, --startup <COMMAND>
                     Run COMMAND (through `sh -c`) in the session once it is
                     up, after the config's startup_cmds; may be given more

@@ -10,6 +10,20 @@ While pre-1.0, the minor version is bumped for breaking changes.
 
 ## [Unreleased] - ReleaseDate
 
+### Added
+
+- A system-wide configuration in `/etc/xdg/canoe/canoe.toml`, or under
+  another directory of `XDG_CONFIG_DIRS`. Canoe reads it for users without a
+  configuration of their own.
+- Icons for minimized windows in `/etc/xdg/canoe/icons/`, or under another
+  directory of `XDG_CONFIG_DIRS`. A user's own icon in
+  `$XDG_CONFIG_HOME/canoe/icons/` takes precedence over them.
+
+### Changed
+
+- Canoe reads its configuration from `$XDG_CONFIG_HOME/canoe/canoe.toml`.
+  Without `XDG_CONFIG_HOME` that is still `~/.config/canoe/canoe.toml`.
+
 ### Fixed
 
 - The screen locker gets the pointer as soon as the screen locks, so it can

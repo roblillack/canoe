@@ -1,9 +1,11 @@
 # Sample configuration for Canoe.
 #
-# Copy this file to ~/.config/canoe/canoe.toml and uncomment the settings you
-# want to change. Every setting is optional; a commented-out setting shows the
-# built-in default. Tables that are empty by default ([env], [hotkeys] and
-# [[rules]]) show examples instead.
+# Copy this file to ~/.config/canoe/canoe.toml (or $XDG_CONFIG_HOME/canoe/)
+# and uncomment the settings you want to change. For every user without a
+# configuration of their own, copy it to /etc/xdg/canoe/canoe.toml instead.
+# Every setting is optional; a commented-out setting shows the built-in
+# default. Tables that are empty by default ([env], [hotkeys] and [[rules]])
+# show examples instead.
 #
 # After editing, send SIGHUP to reload (e.g. `pkill -HUP canoe`). If the file
 # cannot be parsed, Canoe ignores all of it and uses the built-in defaults.

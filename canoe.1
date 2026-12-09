@@ -29,8 +29,7 @@ Programs Canoe launches find it through \f[B]DISPLAY\f[R].
 .SH OPTIONS
 .TP
 \f[B]\-n\f[R], \f[B]\-\-no\-config\f[R]
-Ignore \f[I]\(ti/.config/canoe/canoe.toml\f[R] and use the built\-in
-defaults.
+Ignore \f[I]canoe.toml\f[R] and use the built\-in defaults.
 Reloads keep honoring this.
 .TP
 \f[B]\-s\f[R] \f[I]COMMAND\f[R], \f[B]\-\-startup\f[R]=\f[I]COMMAND\f[R]
@@ -235,7 +234,9 @@ tools can choose it through Canoe\(cqs experimental
 .SH DESKTOP ICONS
 A minimized window\(cqs icon is the first of these that exists:
 .IP "1." 3
-\f[I]\(ti/.config/canoe/icons/APP\-ID.svg\f[R] or \f[I].png\f[R];
+\f[I]$XDG_CONFIG_HOME/canoe/icons/APP\-ID.svg\f[R] or \f[I].png\f[R],
+and then \f[I]canoe/icons/\f[R] in the directories of
+\f[B]XDG_CONFIG_DIRS\f[R];
 .IP "2." 3
 the icon the program set for the window (xdg\-toplevel\-icon);
 .IP "3." 3
@@ -249,7 +250,15 @@ tooltip and a menu, with Canoe\(cqs experimental
 \f[B]xx\-iconlet\-v1\f[R] protocol.
 An X11 window\(cqs app id is the class of its \f[B]WM_CLASS\f[R].
 .SH CONFIGURATION
-Canoe reads \f[I]\(ti/.config/canoe/canoe.toml\f[R].
+Canoe reads \f[I]$XDG_CONFIG_HOME/canoe/canoe.toml\f[R], which is
+\f[I]\(ti/.config/canoe/canoe.toml\f[R] when \f[B]XDG_CONFIG_HOME\f[R]
+isn\(cqt set.
+Without that file, Canoe reads the system\-wide one: the first
+\f[I]canoe/canoe.toml\f[R] in the directories of
+\f[B]XDG_CONFIG_DIRS\f[R], which is \f[I]/etc/xdg\f[R] by default.
+The two are not merged.
+A user\(cqs own file replaces the system\-wide one entirely, and what it
+leaves out is the built\-in default.
 Every setting is optional.
 If the file can\(cqt be parsed, Canoe ignores all of it and uses the
 built\-in defaults.
@@ -566,12 +575,18 @@ Programs Canoe launches see \f[B]WAYLAND_DISPLAY\f[R] naming its socket,
 \f[B][env]\f[R] table.
 .SH FILES
 .TP
-\f[I]\(ti/.config/canoe/canoe.toml\f[R]
+\f[I]$XDG_CONFIG_HOME/canoe/canoe.toml\f[R]
 The configuration file.
+\f[B]XDG_CONFIG_HOME\f[R] defaults to \f[I]\(ti/.config\f[R].
 .TP
-\f[I]\(ti/.config/canoe/icons/\f[R]
+\f[I]$XDG_CONFIG_DIRS/canoe/canoe.toml\f[R]
+The system\-wide configuration file, for users without one of their own.
+\f[B]XDG_CONFIG_DIRS\f[R] defaults to \f[I]/etc/xdg\f[R].
+.TP
+\f[I]$XDG_CONFIG_HOME/canoe/icons/\f[R], \f[I]$XDG_CONFIG_DIRS/canoe/icons/\f[R]
 Icons for minimized windows, named \f[I]APP\-ID.svg\f[R] or
 \f[I]APP\-ID.png\f[R].
+The user\(cqs own icon takes precedence over a system\-wide one.
 .TP
 \f[I]\(ti/.local/state/canoe/outputs.toml\f[R]
 Remembered output layouts.
