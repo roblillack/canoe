@@ -10,6 +10,17 @@ While pre-1.0, the minor version is bumped for breaking changes.
 
 ## [Unreleased] - ReleaseDate
 
+### Added
+
+- Explicit sync (`linux-drm-syncobj-v1`) on GPUs that can wait on syncobj
+  timeline points. Chromium no longer flickers on NVIDIA when it draws on
+  the GPU.
+
+### Fixed
+
+- A program drawing on the GPU no longer shows half-drawn frames.
+  Canoe waits for a GPU buffer's implicit fences before showing it.
+
 ## [0.7.0] - 2026-12-04
 
 ### [A Canoe without a River](https://github.com/roblillack/canoe/discussions/83)

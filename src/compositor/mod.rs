@@ -403,6 +403,9 @@ pub struct State {
     /// Output layouts remembered per set of monitors.
     pub output_profiles: output_profiles::OutputProfiles,
     pub dmabuf: Option<handlers::DmabufGlobal>,
+    /// The linux-drm-syncobj global, for explicit sync, when the GPU can
+    /// wait on syncobj timeline points.
+    pub syncobj: Option<smithay::wayland::drm_syncobj::DrmSyncobjState>,
     pub popups: PopupManager,
     pub xwayland_shell_state: smithay::wayland::xwayland_shell::XWaylandShellState,
     /// The window manager of the Xwayland server, once it is up.
@@ -670,6 +673,7 @@ impl State {
             primary_output_state,
             output_profiles: Default::default(),
             dmabuf: None,
+            syncobj: None,
             popups: PopupManager::default(),
             xwayland_shell_state,
             xwm: None,
