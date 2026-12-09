@@ -16,7 +16,7 @@ While pre-1.0, the minor version is bumped for breaking changes.
   supports it. `explicit_sync = false` in the new `[render]` table turns it
   off. (#118)
 - `fifo-v1`, so Vulkan programs no longer draw frames faster than the screen
-  shows them.
+  shows them. (#124)
 
 ### Fixed
 
