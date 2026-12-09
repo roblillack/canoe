@@ -14,13 +14,13 @@ While pre-1.0, the minor version is bumped for breaking changes.
 
 - `linux-drm-syncobj-v1` (explicit sync) on the `udev` backend, where the GPU
   supports it. `explicit_sync = false` in the new `[render]` table turns it
-  off.
+  off. (#118)
 
 ### Fixed
 
 - Programs drawing on the GPU no longer show half-drawn frames: Canoe waits
   until a buffer is drawn before showing it. On NVIDIA, this takes programs
-  using explicit sync.
+  using explicit sync. (#118)
 
 ## [0.7.0] - 2026-12-04
 
