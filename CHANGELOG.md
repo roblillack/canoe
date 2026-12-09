@@ -58,7 +58,7 @@ While pre-1.0, the minor version is bumped for breaking changes.
   until a buffer is drawn before showing it. On NVIDIA, this takes programs
   using explicit sync. (#118)
 - Programs keeping the GPU busy make the screen miss fewer refreshes: Canoe
-  draws with a high-priority GPU context.
+  draws with a high-priority GPU context. (#123)
 - Super+Right puts a window wider than half the screen at its right edge,
   rather than at the middle with the rest of it off the screen. (#135)
 - The screen locker gets the pointer as soon as the screen locks, so it can
