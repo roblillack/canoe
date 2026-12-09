@@ -65,6 +65,8 @@ While pre-1.0, the minor version is bumped for breaking changes.
   off, and the kernel forgets their mode. A monitor without one to go back
   to gets its mode from the latest layout with it, at once rather than in a
   second modeset once the layout is restored.
+- The line under a window's titlebar no longer covers the top row of the
+  window's content; it is now part of the titlebar, which grows by a pixel.
 
 ## [0.7.0] - 2026-12-04
 
