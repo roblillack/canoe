@@ -43,6 +43,7 @@ use smithay::reexports::input::event::switch::Switch;
 use smithay::reexports::input::{self as libinput, Device, Libinput};
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::utils::DeviceFd;
+use smithay::wayland::drm_syncobj::{supports_syncobj_eventfd, DrmSyncobjState};
 
 use super::{edid, Backend};
 use crate::compositor::output_profiles::{self, Lid};
@@ -268,6 +269,7 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
     // Hardware-accelerated clients.
     state.shm_state.update_formats(renderer.shm_formats());
     super::init_dmabuf(state, &mut renderer, Some(node));
+    init_syncobj(state, manager.device().device_fd());
 
     state.backend = Backend::Udev(UdevData {
         session: session.clone(),
@@ -397,6 +399,18 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
     }
     scan_connectors(state);
     Ok(())
+}
+
+/// Offer linux-drm-syncobj if `fd`'s GPU can wait on syncobj timeline
+/// points. Otherwise `state.syncobj` stays `None` and clients get implicit
+/// sync only.
+fn init_syncobj(state: &mut State, fd: &DrmDeviceFd) {
+    if supports_syncobj_eventfd(fd) {
+        let syncobj = DrmSyncobjState::new::<State>(&state.display_handle, fd.clone());
+        state.syncobj = Some(syncobj);
+    } else {
+        eprintln!("canoe: the GPU can't wait on syncobj timelines, so clients get implicit sync only");
+    }
 }
 
 /// The number of entries in each of a CRTC's gamma ramps, if it has any.

@@ -29,6 +29,9 @@ use smithay::wayland::compositor::{
     SurfaceAttributes, SurfaceData,
 };
 use smithay::wayland::dmabuf::{get_dmabuf, DmabufHandler, DmabufState, ImportNotifier};
+use smithay::wayland::drm_syncobj::{
+    DrmSyncPoint, DrmSyncobjCachedState, DrmSyncobjHandler, DrmSyncobjState,
+};
 use smithay::wayland::foreign_toplevel_list::{ForeignToplevelListHandler, ForeignToplevelListState};
 use smithay::wayland::fractional_scale::{with_fractional_scale, FractionalScaleHandler};
 use smithay::wayland::idle_inhibit::IdleInhibitHandler;
@@ -67,7 +70,7 @@ use smithay::wayland::xdg_activation::{
 };
 use smithay::{
     delegate_compositor, delegate_cursor_shape, delegate_data_control, delegate_data_device,
-    delegate_dmabuf, delegate_foreign_toplevel_list, delegate_fractional_scale,
+    delegate_dmabuf, delegate_drm_syncobj, delegate_foreign_toplevel_list, delegate_fractional_scale,
     delegate_idle_inhibit, delegate_kde_decoration, delegate_idle_notify, delegate_layer_shell, delegate_output,
     delegate_pointer_constraints, delegate_presentation, delegate_primary_selection,
     delegate_relative_pointer, delegate_seat, delegate_session_lock,
@@ -141,8 +144,19 @@ impl State {
     /// Pre-commit hook: hold a commit that attaches a GPU buffer until the
     /// client's GPU is done drawing into it.
     fn wait_for_buffer(&mut self, _dh: &DisplayHandle, surface: &WlSurface) {
-        if let Some(dmabuf) = with_states(surface, pending_dmabuf) {
-            self.wait_for_fences(surface, &dmabuf);
+        let Some(dmabuf) = with_states(surface, pending_dmabuf) else {
+            return;
+        };
+        match with_states(surface, pending_acquire_point) {
+            Some(point) => self.wait_for_acquire_point(surface, &point),
+            None => self.wait_for_fences(surface, &dmabuf),
+        }
+    }
+
+    /// Hold `surface`'s commit until the client signals `point`.
+    fn wait_for_acquire_point(&mut self, surface: &WlSurface, point: &DrmSyncPoint) {
+        if let Ok((blocker, source)) = point.generate_blocker() {
+            self.block_commit_until(surface, blocker, source);
         }
     }
 
@@ -251,6 +265,17 @@ fn pending_dmabuf(states: &SurfaceData) -> Option<Dmabuf> {
     }
 }
 
+/// The acquire point of `states`' pending commit, if the client uses
+/// explicit sync.
+fn pending_acquire_point(states: &SurfaceData) -> Option<DrmSyncPoint> {
+    states
+        .cached_state
+        .get::<DrmSyncobjCachedState>()
+        .pending()
+        .acquire_point
+        .clone()
+}
+
 impl BufferHandler for State {
     fn buffer_destroyed(&mut self, _buffer: &WlBuffer) {}
 }
@@ -277,6 +302,12 @@ impl DmabufHandler for State {
         } else {
             notifier.failed();
         }
+    }
+}
+
+impl DrmSyncobjHandler for State {
+    fn drm_syncobj_state(&mut self) -> Option<&mut DrmSyncobjState> {
+        self.syncobj.as_mut()
     }
 }
 
@@ -1158,6 +1189,7 @@ delegate_idle_inhibit!(State);
 delegate_pointer_constraints!(State);
 delegate_relative_pointer!(State);
 delegate_dmabuf!(State);
+delegate_drm_syncobj!(State);
 smithay::delegate_shm!(State);
 smithay::delegate_xwayland_shell!(State);
 smithay::delegate_xdg_toplevel_tag!(State);
