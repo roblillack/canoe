@@ -28,6 +28,7 @@ use smithay::backend::drm::compositor::FrameFlags;
 use smithay::backend::drm::exporter::gbm::GbmFramebufferExporter;
 use smithay::backend::drm::output::{DrmOutput, DrmOutputManager, DrmOutputRenderElements};
 use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmEvent, DrmNode, NodeType};
+use smithay::backend::egl::context::ContextPriority;
 use smithay::backend::egl::{EGLContext, EGLDisplay};
 use smithay::backend::input::InputEvent;
 use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface};
@@ -43,6 +44,7 @@ use smithay::reexports::input::event::switch::Switch;
 use smithay::reexports::input::{self as libinput, Device, Libinput};
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::utils::DeviceFd;
+use smithay::wayland::drm_syncobj::{supports_syncobj_eventfd, DrmSyncobjState};
 
 use super::{edid, Backend};
 use crate::compositor::output_profiles::{self, Lid};
@@ -244,10 +246,29 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let fd = DrmDeviceFd::new(DeviceFd::from(fd));
     let (drm, drm_notifier) = DrmDevice::new(fd.clone(), true)?;
+
+    // Explicit sync, for clients that say when their GPU is done with a
+    // buffer instead of leaving it to implicit fences. Offered only if the
+    // device can wait on timeline points and the config doesn't turn it off.
+    if !state.context.borrow().config.render.explicit_sync {
+        eprintln!("canoe: explicit sync is turned off ([render] explicit_sync = false)");
+    } else if supports_syncobj_eventfd(&fd) {
+        state.syncobj_state = Some(DrmSyncobjState::new::<State>(
+            &state.display_handle,
+            fd.clone(),
+        ));
+    } else {
+        eprintln!("canoe: the GPU can't wait on syncobj timelines, so no explicit sync");
+    }
+
     let gbm = GbmDevice::new(fd)?;
 
     let display = unsafe { EGLDisplay::new(gbm.clone())? };
-    let context = EGLContext::new(&display)?;
+    // Ask the GPU to run Canoe's drawing ahead of programs' (a hint: drivers
+    // without EGL_IMG_context_priority, or that refuse it, run it at normal
+    // priority). Otherwise a program keeping the GPU busy makes every output
+    // miss refreshes, not only its own window.
+    let context = EGLContext::new_with_priority(&display, ContextPriority::High)?;
     let mut renderer = unsafe { GlesRenderer::new(context)? };
     let render_formats = renderer.egl_context().dmabuf_render_formats().clone();
 

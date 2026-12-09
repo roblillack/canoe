@@ -10,6 +10,20 @@ While pre-1.0, the minor version is bumped for breaking changes.
 
 ## [Unreleased] - ReleaseDate
 
+### Added
+
+- `linux-drm-syncobj-v1` (explicit sync) on the `udev` backend, where the GPU
+  supports it. `explicit_sync = false` in the new `[render]` table turns it
+  off. (#118)
+
+### Fixed
+
+- Programs drawing on the GPU no longer show half-drawn frames: Canoe waits
+  until a buffer is drawn before showing it. On NVIDIA, this takes programs
+  using explicit sync. (#118)
+- Programs keeping the GPU busy make the screen miss fewer refreshes: Canoe
+  draws with a high-priority GPU context. (#123)
+
 ## [0.7.0] - 2026-12-04
 
 ### [A Canoe without a River](https://github.com/roblillack/canoe/discussions/83)

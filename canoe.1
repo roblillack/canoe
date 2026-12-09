@@ -365,6 +365,15 @@ speed.
 .TP
 \f[B]accel_speed\f[R]
 From \-1 (slowest) to 1 (fastest); 0 is the device\(cqs default.
+.SS [render]
+Rendering features to turn off, should they cause trouble with a driver
+or program.
+They take effect when Canoe starts.
+.TP
+\f[B]explicit_sync\f[R]
+Offer linux\-drm\-syncobj (explicit sync) where the GPU supports it.
+Default \f[B]true\f[R]; \f[B]false\f[R] leaves programs to implicit
+sync.
 .SS [hotkeys]
 Key chords that run commands.
 Each key is a \f[B]+\f[R]\-separated chord, modifiers first; each value
