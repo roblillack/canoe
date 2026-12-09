@@ -10,6 +10,11 @@ While pre-1.0, the minor version is bumped for breaking changes.
 
 ## [Unreleased] - ReleaseDate
 
+### Fixed
+
+- Windows no longer look active after a click gives a layer surface, like a
+  dock or sticky notes, the keyboard. A click on the desktop takes it back.
+
 ## [0.7.0] - 2026-12-04
 
 ### [A Canoe without a River](https://github.com/roblillack/canoe/discussions/83)

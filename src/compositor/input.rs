@@ -638,6 +638,9 @@ impl State {
             }
             match hit {
                 Hit::Canoe { target, window, .. } if !pointer.is_grabbed() => {
+                    if matches!(target, PointerTarget::Desktop(_)) {
+                        self.release_layer_focus_to_desktop();
+                    }
                     self.canoe_grab = Some((target, window));
                     self.canoe_pointer_button(button, true);
                     return;
