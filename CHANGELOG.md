@@ -13,7 +13,8 @@ While pre-1.0, the minor version is bumped for breaking changes.
 ### Added
 
 - `linux-drm-syncobj-v1` (explicit sync) on the `udev` backend, where the GPU
-  supports it.
+  supports it. `explicit_sync = false` in the new `[render]` table turns it
+  off.
 
 ### Fixed
 

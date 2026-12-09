@@ -248,8 +248,10 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
 
     // Explicit sync, for clients that say when their GPU is done with a
     // buffer instead of leaving it to implicit fences. Offered only if the
-    // device can wait on timeline points.
-    if supports_syncobj_eventfd(&fd) {
+    // device can wait on timeline points and the config doesn't turn it off.
+    if !state.context.borrow().config.render.explicit_sync {
+        eprintln!("canoe: explicit sync is turned off ([render] explicit_sync = false)");
+    } else if supports_syncobj_eventfd(&fd) {
         state.syncobj_state = Some(DrmSyncobjState::new::<State>(
             &state.display_handle,
             fd.clone(),

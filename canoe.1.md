@@ -339,6 +339,15 @@ libinput sets it up for each device.
 **accel_speed**
 : From -1 (slowest) to 1 (fastest); 0 is the device's default.
 
+## [render]
+
+Rendering features to turn off, should they cause trouble with a driver or
+program. They take effect when Canoe starts.
+
+**explicit_sync**
+: Offer linux-drm-syncobj (explicit sync) where the GPU supports it. Default
+  **true**; **false** leaves programs to implicit sync.
+
 ## [hotkeys]
 
 Key chords that run commands. Each key is a **+**-separated chord, modifiers
