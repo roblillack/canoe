@@ -384,6 +384,9 @@ pub struct State {
     pub foreign_toplevel_state: ForeignToplevelListState,
     pub foreign_toplevel_manager_state: protocols::foreign_toplevel::ForeignToplevelManagerState,
     pub presentation_state: PresentationState,
+    /// wp-fifo-v1, for programs that show each frame for at least one
+    /// refresh (Vulkan's FIFO present mode).
+    pub fifo_manager_state: smithay::wayland::fifo::FifoManagerState,
     pub single_pixel_buffer_state: SinglePixelBufferState,
     pub idle_notifier_state: IdleNotifierState<State>,
     pub idle_inhibit_state: IdleInhibitManagerState,
@@ -551,6 +554,7 @@ impl State {
         let foreign_toplevel_manager_state =
             protocols::foreign_toplevel::ForeignToplevelManagerState::new::<State>(&dh);
         let presentation_state = PresentationState::new::<State>(&dh, libc_clock_monotonic());
+        let fifo_manager_state = smithay::wayland::fifo::FifoManagerState::new::<State>(&dh);
         let single_pixel_buffer_state = SinglePixelBufferState::new::<State>(&dh);
         let idle_notifier_state = IdleNotifierState::new(&dh, loop_handle.clone());
         let idle_inhibit_state = IdleInhibitManagerState::new::<State>(&dh);
@@ -655,6 +659,7 @@ impl State {
             foreign_toplevel_state,
             foreign_toplevel_manager_state,
             presentation_state,
+            fifo_manager_state,
             single_pixel_buffer_state,
             idle_notifier_state,
             idle_inhibit_state,
@@ -876,6 +881,78 @@ impl State {
                 Some(Duration::ZERO),
                 |_, _| Some(output.clone()),
             );
+        }
+        self.clear_fifo_barriers(output);
+    }
+
+    /// Lets programs that wait for a refresh before showing their next frame
+    /// (wp-fifo-v1, as Vulkan's FIFO present mode does) go on once `output`
+    /// had one: those on `output`, and those shown on no output (minimized
+    /// windows, cursors, drag icons), which go on at any output's pace.
+    fn clear_fifo_barriers(&mut self, output: &Output) {
+        use smithay::desktop::utils::with_surfaces_surface_tree;
+        use smithay::reexports::wayland_server::backend::ClientId;
+        use smithay::reexports::wayland_server::{Client, Resource};
+        use smithay::wayland::compositor::{CompositorHandler, SurfaceData};
+        use smithay::wayland::fifo::FifoBarrierCachedState;
+
+        let mut clients: HashMap<ClientId, Client> = HashMap::new();
+        let mut clear = |surface: &WlSurface, states: &SurfaceData| {
+            let barrier = states
+                .cached_state
+                .get::<FifoBarrierCachedState>()
+                .current()
+                .barrier
+                .take();
+            if let Some(barrier) = barrier {
+                barrier.signal();
+                if let Some(client) = surface.client() {
+                    clients.insert(client.id(), client);
+                }
+            }
+        };
+
+        for window in &self.windows {
+            if !window.hidden && self.window_output(window).is_some_and(|o| &o != output) {
+                continue;
+            }
+            window.window.with_surfaces(&mut clear);
+        }
+        let map = smithay::desktop::layer_map_for_output(output);
+        for layer in map.layers() {
+            layer.with_surfaces(&mut clear);
+        }
+        // blocker_cleared below may commit, which reads the layer map.
+        drop(map);
+        if let Some(lock) = self
+            .managed_output(output)
+            .and_then(|managed| managed.lock_surface.as_ref())
+        {
+            with_surfaces_surface_tree(lock.wl_surface(), &mut clear);
+        }
+        for (surface, _) in self.x11_unmanaged_surfaces() {
+            with_surfaces_surface_tree(&surface, &mut clear);
+        }
+        for (window_id, _, _) in self.desktop_icon_rects() {
+            if let Some(icon) = self
+                .window_by_id(window_id)
+                .and_then(|w| protocols::iconlet::icon_surface(w.wl_surface()))
+            {
+                with_surfaces_surface_tree(&icon, &mut clear);
+            }
+        }
+        if let smithay::input::pointer::CursorImageStatus::Surface(ref surface) = self.client_cursor
+        {
+            with_surfaces_surface_tree(surface, &mut clear);
+        }
+        if let Some(icon) = self.dnd.as_ref().and_then(|d| d.icon.as_ref()) {
+            with_surfaces_surface_tree(&icon.surface, &mut clear);
+        }
+
+        let dh = self.display_handle.clone();
+        for client in clients.into_values() {
+            self.client_compositor_state(&client)
+                .blocker_cleared(self, &dh);
         }
     }
 
