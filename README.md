@@ -730,7 +730,7 @@ drawn and placed for programs, iconlets), KDE's org_kde_plasma_shell (only
 `set_skip_switcher`: such windows stay out of the window menu, Super+Tab and
 focus cycling), fractional scaling and viewporter,
 cursor-shape, data device, primary selection and wlr-data-control,
-xdg-activation, presentation-time,
+xdg-activation, presentation-time, fifo,
 idle-notify and idle-inhibit, wlr-output-power-management,
 wlr-gamma-control (night-light tools such as wlsunset or gammastep), pointer
 constraints and relative pointer, virtual keyboard and pointer, linux-dmabuf,

@@ -1098,20 +1098,25 @@ impl State {
         Some(Rectangle::new(output.current_location(), size))
     }
 
+    /// The output a window is (mostly) shown on: the one under its centre,
+    /// or else the first one shown.
+    pub fn window_output(&self, window: &super::ManagedWindow) -> Option<Output> {
+        let center = window.pos.to_f64()
+            + window
+                .window
+                .geometry()
+                .size
+                .to_f64()
+                .downscale(2.0)
+                .to_point();
+        self.output_at(center)
+            .or_else(|| self.active_outputs().next().map(|o| o.output.clone()))
+    }
+
     /// The output a toplevel or layer surface is (mostly) shown on.
     pub fn output_for_surface(&self, root: &WlSurface) -> Option<Output> {
         if let Some(window) = self.window_for_surface(root) {
-            let center = window.pos.to_f64()
-                + window
-                    .window
-                    .geometry()
-                    .size
-                    .to_f64()
-                    .downscale(2.0)
-                    .to_point();
-            return self
-                .output_at(center)
-                .or_else(|| self.active_outputs().next().map(|o| o.output.clone()));
+            return self.window_output(window);
         }
         self.outputs.iter().map(|o| o.output.clone()).find(|o| {
             layer_map_for_output(o)
@@ -1175,6 +1180,7 @@ delegate_xdg_activation!(State);
 delegate_session_lock!(State);
 delegate_foreign_toplevel_list!(State);
 delegate_presentation!(State);
+smithay::delegate_fifo!(State);
 delegate_single_pixel_buffer!(State);
 delegate_idle_notify!(State);
 delegate_idle_inhibit!(State);
