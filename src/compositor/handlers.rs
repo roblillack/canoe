@@ -10,6 +10,7 @@ use smithay::desktop::{
 use smithay::input::pointer::{CursorImageStatus, Focus};
 use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::output::Output;
+use smithay::reexports::calloop::{EventSource, Interest};
 use smithay::reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode as DecorationMode;
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
@@ -22,10 +23,11 @@ use smithay::reexports::wayland_server::{Client, Resource};
 use smithay::utils::{Logical, Point, Rectangle, Serial};
 use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::compositor::{
-    add_blocker, add_pre_commit_hook, get_parent, is_sync_subsurface, with_states,
-    CompositorClientState, CompositorHandler, CompositorState, SurfaceAttributes,
+    add_blocker, add_pre_commit_hook, get_parent, is_sync_subsurface, with_states, Blocker,
+    BufferAssignment, CompositorClientState, CompositorHandler, CompositorState,
+    SurfaceAttributes,
 };
-use smithay::wayland::dmabuf::{DmabufHandler, DmabufState, ImportNotifier};
+use smithay::wayland::dmabuf::{get_dmabuf, DmabufHandler, DmabufState, ImportNotifier};
 use smithay::wayland::drm_syncobj::{DrmSyncobjCachedState, DrmSyncobjHandler, DrmSyncobjState};
 use smithay::wayland::foreign_toplevel_list::{ForeignToplevelListHandler, ForeignToplevelListState};
 use smithay::wayland::fractional_scale::{with_fractional_scale, FractionalScaleHandler};
@@ -65,7 +67,7 @@ use smithay::wayland::xdg_activation::{
 };
 use smithay::{
     delegate_compositor, delegate_cursor_shape, delegate_data_control, delegate_data_device,
-    delegate_dmabuf, delegate_foreign_toplevel_list, delegate_fractional_scale,
+    delegate_dmabuf, delegate_drm_syncobj, delegate_foreign_toplevel_list, delegate_fractional_scale,
     delegate_idle_inhibit, delegate_kde_decoration, delegate_idle_notify, delegate_layer_shell, delegate_output,
     delegate_pointer_constraints, delegate_presentation, delegate_primary_selection,
     delegate_relative_pointer, delegate_seat, delegate_session_lock,
@@ -88,47 +90,59 @@ impl CompositorHandler for State {
         &mut self.compositor_state
     }
 
+    /// Hold back a commit that attaches a GPU buffer until the client's GPU
+    /// is done drawing into it, so that no frame is shown half drawn. Clients
+    /// using explicit sync say when that is with an acquire point; for the
+    /// others, the buffer's implicit fences say it, where the driver sets
+    /// them. Without this, Chromium flickered on NVIDIA when it drew on the
+    /// GPU, and not when it drew on the CPU or through Xwayland.
+    fn new_surface(&mut self, surface: &WlSurface) {
+        add_pre_commit_hook::<Self, _>(surface, |state, _dh, surface| {
+            let mut acquire_point = None;
+            let dmabuf = with_states(surface, |states| {
+                acquire_point.clone_from(
+                    &states
+                        .cached_state
+                        .get::<DrmSyncobjCachedState>()
+                        .pending()
+                        .acquire_point,
+                );
+                match states
+                    .cached_state
+                    .get::<SurfaceAttributes>()
+                    .pending()
+                    .buffer
+                    .as_ref()
+                {
+                    Some(BufferAssignment::NewBuffer(buffer)) => get_dmabuf(buffer).cloned().ok(),
+                    _ => None,
+                }
+            });
+            let Some(dmabuf) = dmabuf else {
+                return;
+            };
+            if let Some(acquire_point) = acquire_point {
+                match acquire_point.generate_blocker() {
+                    Ok((blocker, source)) => {
+                        if state.block_commit_on(surface, blocker, source) {
+                            return;
+                        }
+                    }
+                    Err(err) => eprintln!("canoe: cannot wait for an acquire point: {err}"),
+                }
+            }
+            // Err means the buffer is ready already.
+            if let Ok((blocker, source)) = dmabuf.generate_blocker(Interest::READ) {
+                state.block_commit_on(surface, blocker, source);
+            }
+        });
+    }
+
     fn client_compositor_state<'a>(&self, client: &'a Client) -> &'a CompositorClientState {
         if let Some(xwayland) = client.get_data::<smithay::xwayland::XWaylandClientData>() {
             return &xwayland.compositor_state;
         }
         &client.get_data::<ClientState>().unwrap().compositor_state
-    }
-
-    /// Hold back commits until the GPU has finished rendering the buffer,
-    /// for clients that say when that is through linux-drm-syncobj.
-    fn new_surface(&mut self, surface: &WlSurface) {
-        add_pre_commit_hook::<Self, _>(surface, |state, _dh, surface| {
-            let acquire_point = with_states(surface, |states| {
-                states
-                    .cached_state
-                    .get::<DrmSyncobjCachedState>()
-                    .pending()
-                    .acquire_point
-                    .clone()
-            });
-            let Some(acquire_point) = acquire_point else {
-                return;
-            };
-            let Some(client) = surface.client() else {
-                return;
-            };
-            match acquire_point.generate_blocker() {
-                Ok((blocker, source)) => {
-                    let inserted = state.loop_handle.insert_source(source, move |_, _, state| {
-                        let dh = state.display_handle.clone();
-                        state
-                            .client_compositor_state(&client)
-                            .blocker_cleared(state, &dh);
-                        Ok(())
-                    });
-                    if inserted.is_ok() {
-                        add_blocker(surface, blocker);
-                    }
-                }
-                Err(err) => eprintln!("canoe: failed to wait for a buffer to be rendered: {err}"),
-            }
-        });
     }
 
     fn commit(&mut self, surface: &WlSurface) {
@@ -249,12 +263,6 @@ impl DmabufHandler for State {
         } else {
             notifier.failed();
         }
-    }
-}
-
-impl DrmSyncobjHandler for State {
-    fn drm_syncobj_state(&mut self) -> Option<&mut DrmSyncobjState> {
-        self.syncobj_state.as_mut()
     }
 }
 
@@ -1113,7 +1121,44 @@ impl State {
     }
 }
 
+impl State {
+    /// Hold `surface`'s commit back with `blocker` until `source` fires.
+    /// Returns false, committing at once, if the source can't be watched.
+    fn block_commit_on<S>(
+        &mut self,
+        surface: &WlSurface,
+        blocker: impl Blocker + Send + 'static,
+        source: S,
+    ) -> bool
+    where
+        S: EventSource<Event = (), Ret = std::io::Result<()>> + 'static,
+    {
+        let Some(client) = surface.client() else {
+            return false;
+        };
+        let inserted = self.loop_handle.insert_source(source, move |_, _, state| {
+            let dh = state.display_handle.clone();
+            state
+                .client_compositor_state(&client)
+                .blocker_cleared(state, &dh);
+            Ok(())
+        });
+        if inserted.is_err() {
+            return false;
+        }
+        add_blocker(surface, blocker);
+        true
+    }
+}
+
+impl DrmSyncobjHandler for State {
+    fn drm_syncobj_state(&mut self) -> Option<&mut DrmSyncobjState> {
+        self.syncobj_state.as_mut()
+    }
+}
+
 delegate_compositor!(State);
+delegate_drm_syncobj!(State);
 delegate_xdg_shell!(State);
 delegate_xdg_decoration!(State);
 delegate_kde_decoration!(State);
@@ -1136,7 +1181,6 @@ delegate_idle_inhibit!(State);
 delegate_pointer_constraints!(State);
 delegate_relative_pointer!(State);
 delegate_dmabuf!(State);
-smithay::delegate_drm_syncobj!(State);
 smithay::delegate_shm!(State);
 smithay::delegate_xwayland_shell!(State);
 smithay::delegate_xdg_toplevel_tag!(State);

@@ -403,8 +403,8 @@ pub struct State {
     /// Output layouts remembered per set of monitors.
     pub output_profiles: output_profiles::OutputProfiles,
     pub dmabuf: Option<handlers::DmabufGlobal>,
-    /// The linux-drm-syncobj global, when the DRM device can wait on
-    /// timeline points (udev backend only).
+    /// linux-drm-syncobj-v1 (explicit sync), offered by the udev backend when
+    /// its GPU can wait on syncobj timeline points.
     pub syncobj_state: Option<smithay::wayland::drm_syncobj::DrmSyncobjState>,
     pub popups: PopupManager,
     pub xwayland_shell_state: smithay::wayland::xwayland_shell::XWaylandShellState,

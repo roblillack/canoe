@@ -12,9 +12,14 @@ While pre-1.0, the minor version is bumped for breaking changes.
 
 ### Added
 
-- `linux-drm-syncobj-v1`, so a window's new frame is shown only once its
-  program has finished rendering it. Without it, programs on NVIDIA GPUs
-  could show half-drawn frames, e.g. flickering text while typing.
+- `linux-drm-syncobj-v1` (explicit sync) on the `udev` backend, where the GPU
+  supports it.
+
+### Fixed
+
+- Programs drawing on the GPU no longer show half-drawn frames: Canoe waits
+  until a buffer is drawn before showing it. On NVIDIA, this takes programs
+  using explicit sync.
 
 ## [0.7.0] - 2026-12-04
 
