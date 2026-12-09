@@ -15,6 +15,17 @@ While pre-1.0, the minor version is bumped for breaking changes.
 - `linux-drm-syncobj-v1` (explicit sync) on the `udev` backend, where the GPU
   supports it. `explicit_sync = false` in the new `[render]` table turns it
   off. (#118)
+- A system-wide configuration in `/etc/xdg/canoe/canoe.toml`, or under
+  another directory of `XDG_CONFIG_DIRS`. Canoe reads it for users without a
+  configuration of their own.
+- Icons for minimized windows in `/etc/xdg/canoe/icons/`, or under another
+  directory of `XDG_CONFIG_DIRS`. A user's own icon in
+  `$XDG_CONFIG_HOME/canoe/icons/` takes precedence over them.
+
+### Changed
+
+- Canoe reads its configuration from `$XDG_CONFIG_HOME/canoe/canoe.toml`.
+  Without `XDG_CONFIG_HOME` that is still `~/.config/canoe/canoe.toml`.
 
 ### Fixed
 

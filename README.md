@@ -317,12 +317,19 @@ emulate_kwin = true   # Spectacle
 
 ## Configuration
 
-Canoe reads `~/.config/canoe/canoe.toml`. After editing it, run `canoe reload`
-to re-read it without restarting; this refreshes the theme, desktop, window
-rules, and key bindings. If the file has errors, they are printed and the
-configuration in use stays as it is. (`SIGHUP`, e.g. `pkill -HUP canoe`,
-reloads too, but falls back to the defaults on errors.) Pass `--no-config` to
-ignore the file and use the built-in defaults (reloads keep honoring this).
+Canoe reads `$XDG_CONFIG_HOME/canoe/canoe.toml`, which is
+`~/.config/canoe/canoe.toml` when `XDG_CONFIG_HOME` isn't set. Without that
+file, Canoe reads the system-wide one: the first `canoe/canoe.toml` in the
+directories of `XDG_CONFIG_DIRS`, which is `/etc/xdg` by default. The two are
+not merged. A user's own file replaces the system-wide one entirely, and what
+it leaves out is the built-in default.
+
+After editing the configuration, run `canoe reload` to re-read it without
+restarting; this refreshes the theme, desktop, window rules, and key bindings.
+If the file has errors, they are printed and the configuration in use stays as
+it is. (`SIGHUP`, e.g. `pkill -HUP canoe`, reloads too, but falls back to the
+defaults on errors.) Pass `--no-config` to ignore the file and use the
+built-in defaults (reloads keep honoring this).
 
 [`contrib/canoe.toml`](contrib/canoe.toml) lists every setting with its
 default and is a good starting point for your own configuration;
@@ -641,7 +648,9 @@ Canoe draws the desktop on two layer-shell surfaces per output:
 
 A minimized window's icon is the first of these that exists:
 
-1. `~/.config/canoe/icons/<app-id>.svg` or `.png`, your own choice;
+1. `$XDG_CONFIG_HOME/canoe/icons/<app-id>.svg` or `.png`, your own choice
+   (`XDG_CONFIG_HOME` is `~/.config` by default), and then `canoe/icons/` in
+   the directories of `XDG_CONFIG_DIRS`, such as `/etc/xdg`;
 2. the icon the program set for the window (xdg-toplevel-icon), drawn from
    the images it sent or, if it sent none, looked up by name in the hicolor
    theme. Programs may change it at any time, and the desktop follows;

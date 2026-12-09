@@ -52,6 +52,9 @@ xkbcommon = "0.8"
 # Signal handling and system
 nix = { version = "0.29", features = ["signal", "process", "poll", "fs"] }
 
+# The XDG base directories, where configuration, state and data live
+xdg = "3"
+
 # Font files are mapped rather than read
 memmap2 = "0.9"
 

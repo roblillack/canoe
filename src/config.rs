@@ -1175,9 +1175,19 @@ fn compile_regex(value: Option<String>) -> Option<Regex> {
     Regex::new(&pattern).ok()
 }
 
+/// Canoe's XDG base directories. Each path they give ends in `canoe/`.
+pub fn base_dirs() -> xdg::BaseDirectories {
+    xdg::BaseDirectories::with_prefix("canoe")
+}
+
+/// The configuration file in use, if there is one.
+///
+/// The user's own file comes first: `~/.config/canoe/canoe.toml`, or
+/// `$XDG_CONFIG_HOME/canoe/canoe.toml` when `XDG_CONFIG_HOME` is set.
+/// Without it, the system-wide file is used: the first `canoe/canoe.toml`
+/// in the directories of `XDG_CONFIG_DIRS`, which is `/etc/xdg` by default.
 fn config_path() -> Option<PathBuf> {
-    let home = dirs::home_dir()?;
-    Some(home.join(".config").join("canoe").join("canoe.toml"))
+    base_dirs().find_config_file("canoe.toml")
 }
 
 /// Turn the configured startup commands into argv vectors, dropping empty ones.
@@ -1235,7 +1245,7 @@ fn check_config_at(path: &std::path::Path) -> Result<(), String> {
         .map_err(|e| format!("{}: {}", path.display(), e.to_string().trim_end()))
 }
 
-/// Load config from ~/.config/canoe/canoe.toml and apply overrides to defaults.
+/// Load config from [`config_path`] and apply overrides to defaults.
 ///
 /// When `skip_config` is true the file is never read and the built-in defaults
 /// are used (see the `--no-config` command-line flag). Either way the cursor

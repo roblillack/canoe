@@ -171,33 +171,15 @@ fn locale_variants_of(locale: &str) -> Vec<String> {
     variants
 }
 
-/// Return XDG data directories: $XDG_DATA_HOME then $XDG_DATA_DIRS.
+/// The XDG data directories, most important first: `XDG_DATA_HOME`
+/// (`~/.local/share`), then those of `XDG_DATA_DIRS`
+/// (`/usr/local/share:/usr/share`).
 pub(super) fn xdg_data_dirs() -> Vec<PathBuf> {
-    let mut dirs = Vec::new();
-
-    // $XDG_DATA_HOME (default: $HOME/.local/share)
-    if let Ok(v) = std::env::var("XDG_DATA_HOME") {
-        if !v.is_empty() {
-            dirs.push(PathBuf::from(v));
-        }
-    } else if let Ok(home) = std::env::var("HOME") {
-        dirs.push(PathBuf::from(home).join(".local").join("share"));
-    }
-
-    // $XDG_DATA_DIRS (default: /usr/local/share:/usr/share)
-    let data_dirs = std::env::var("XDG_DATA_DIRS").unwrap_or_default();
-    if data_dirs.is_empty() {
-        dirs.push(PathBuf::from("/usr/local/share"));
-        dirs.push(PathBuf::from("/usr/share"));
-    } else {
-        for p in data_dirs.split(':') {
-            if !p.is_empty() {
-                dirs.push(PathBuf::from(p));
-            }
-        }
-    }
-
-    dirs
+    let dirs = xdg::BaseDirectories::new();
+    dirs.get_data_home()
+        .into_iter()
+        .chain(dirs.get_data_dirs())
+        .collect()
 }
 
 /// Separators between the parts of window titles, like the one in

@@ -599,15 +599,17 @@ fn rgba_to_premultiplied_argb(rgba: u32) -> u32 {
     (a << 24) | (r << 16) | (g << 8) | b
 }
 
-/// The user's own icon for `app_id`, from `~/.config/canoe/icons/`. It
-/// beats every other source, the client's own icon included.
+/// The configured icon for `app_id`, from `canoe/icons/` in the user's
+/// configuration directory (`~/.config` or `$XDG_CONFIG_HOME`), and then in
+/// those of `XDG_CONFIG_DIRS` (`/etc/xdg`). It takes precedence over every
+/// other source, the client's own icon included.
 pub fn load_user_icon(app_id: &str, size_px: i32) -> Option<tiny_skia::Pixmap> {
-    let home = std::env::var("HOME").ok()?;
-    let dir = std::path::PathBuf::from(home)
-        .join(".config")
-        .join("canoe")
-        .join("icons");
-    load_icon_file(&dir, app_id, size_px.max(1) as u32)
+    let size = size_px.max(1) as u32;
+    let dirs = crate::config::base_dirs();
+    dirs.get_config_home()
+        .into_iter()
+        .chain(dirs.get_config_dirs())
+        .find_map(|dir| load_icon_file(&dir.join("icons"), app_id, size))
 }
 
 /// The icon of the desktop entry named after `app_id`, the fallback for
