@@ -33,6 +33,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::rc::Rc;
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -406,6 +407,10 @@ pub struct State {
     /// linux-drm-syncobj-v1 (explicit sync), offered by the udev backend when
     /// its GPU can wait on syncobj timeline points.
     pub syncobj_state: Option<smithay::wayland::drm_syncobj::DrmSyncobjState>,
+    /// Whether newly started programs see the syncobj global: `[render]
+    /// explicit_sync`, which a reload changes. Programs already using it keep
+    /// it, as taking it away would break them.
+    pub syncobj_offered: Arc<AtomicBool>,
     pub popups: PopupManager,
     pub xwayland_shell_state: smithay::wayland::xwayland_shell::XWaylandShellState,
     /// The window manager of the Xwayland server, once it is up.
@@ -674,6 +679,7 @@ impl State {
             output_profiles: Default::default(),
             dmabuf: None,
             syncobj_state: None,
+            syncobj_offered: Arc::new(AtomicBool::new(false)),
             popups: PopupManager::default(),
             xwayland_shell_state,
             xwm: None,

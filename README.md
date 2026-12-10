@@ -536,7 +536,7 @@ changes to the devices that are connected. Touchpads always tap to click.
 ### Rendering
 
 The `[render]` table turns off rendering features, should they cause trouble
-with a driver or program. Changes take effect when Canoe starts.
+with a driver or program. A reload applies changes to programs started after it.
 
 ```toml
 [render]

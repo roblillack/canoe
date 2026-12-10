@@ -349,7 +349,7 @@ libinput sets it up for each device.
 ## [render]
 
 Rendering features to turn off, should they cause trouble with a driver or
-program. They take effect when Canoe starts.
+program. A reload applies them to programs started after it.
 
 **explicit_sync**
 : Offer linux-drm-syncobj (explicit sync) where the GPU supports it. Default

@@ -19,6 +19,7 @@
 //! behind canoe's back can be brought back by hand.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use smithay::backend::allocator::dmabuf::Dmabuf;
@@ -248,13 +249,19 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
 
     // Explicit sync, for clients that say when their GPU is done with a
     // buffer instead of leaving it to implicit fences. Offered only if the
-    // device can wait on timeline points and the config doesn't turn it off.
-    if !state.context.borrow().config.render.explicit_sync {
-        eprintln!("canoe: explicit sync is turned off ([render] explicit_sync = false)");
-    } else if supports_syncobj_eventfd(&fd) {
-        state.syncobj_state = Some(DrmSyncobjState::new::<State>(
+    // device can wait on timeline points; the config decides which programs
+    // see it, so a reload can turn it on or off for programs started later.
+    if supports_syncobj_eventfd(&fd) {
+        let offered = state.syncobj_offered.clone();
+        let on = state.context.borrow().config.render.explicit_sync;
+        offered.store(on, Ordering::Relaxed);
+        if !on {
+            eprintln!("canoe: explicit sync is turned off ([render] explicit_sync = false)");
+        }
+        state.syncobj_state = Some(DrmSyncobjState::new_with_filter::<State, _>(
             &state.display_handle,
             fd.clone(),
+            move |_| offered.load(Ordering::Relaxed),
         ));
     } else {
         eprintln!("canoe: the GPU can't wait on syncobj timelines, so no explicit sync");

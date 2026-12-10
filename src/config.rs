@@ -418,7 +418,8 @@ impl PointerConfig {
 }
 
 /// How Canoe draws and shows what programs draw: settings to turn off what
-/// works around driver or program bugs. They take effect when Canoe starts.
+/// works around driver or program bugs. A reload applies them to programs
+/// started after it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RenderConfig {
     /// Offer linux-drm-syncobj-v1 (explicit sync) where the GPU supports it.
