@@ -126,11 +126,38 @@ impl CompositorHandler for State {
         }
 
         self.layer_committed(surface);
+        self.lock_surface_committed(surface);
         self.queue_redraw_all();
     }
 }
 
 impl State {
+    /// A lock surface committed: once it has a buffer and is under the
+    /// pointer, give it the pointer. Lockers like lavalock ask for their
+    /// wl_pointer only after creating the lock surface, and Smithay doesn't
+    /// send a new wl_pointer the enter for a surface that has the focus
+    /// already. Without an enter, the locker can't hide the cursor.
+    fn lock_surface_committed(&mut self, surface: &WlSurface) {
+        if self.lock_state == LockState::Unlocked
+            || !self.outputs.iter().any(|o| {
+                o.lock_surface
+                    .as_ref()
+                    .is_some_and(|lock| lock.wl_surface() == surface)
+            })
+        {
+            return;
+        }
+        let pointer = self.seat.get_pointer().unwrap();
+        if pointer.current_focus().as_ref() == Some(surface) {
+            return;
+        }
+        if let super::input::Hit::Client { surface: hit, .. } = self.hit_test(self.pointer_location) {
+            if &hit == surface {
+                self.refresh_pointer_focus();
+            }
+        }
+    }
+
     /// Upload buffers early where the backend wants it (no-op for now).
     fn backend_early_import(&mut self, _surface: &WlSurface) {}
 
