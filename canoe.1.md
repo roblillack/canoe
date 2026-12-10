@@ -138,8 +138,14 @@ CONFIGURATION) overrides a shortcut.
 **Super+Down**
 : Unfullscreen or unmaximize the focused window; otherwise minimize it.
 
-**Super+H**, **Super+M**
+**Super+M**
 : Minimize the focused window.
+
+**Super+H**
+: Minimize every window of the focused window's application.
+
+**Super+Alt+H**
+: Minimize the windows of every other application.
 
 **Super+D**
 : Minimize all windows; press again to bring them back.

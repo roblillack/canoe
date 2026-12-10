@@ -875,6 +875,16 @@ impl Context {
                     self.minimize_window(window_id, true);
                 }
             }
+            Action::HideFocusedApp => {
+                if let Some(window_id) = self.focused_window {
+                    self.minimize_app(window_id);
+                }
+            }
+            Action::HideOtherApps => {
+                if let Some(window_id) = self.focused_window {
+                    self.minimize_other_apps(window_id);
+                }
+            }
             Action::ToggleShowDesktop => {
                 self.toggle_show_desktop();
             }
@@ -1891,6 +1901,64 @@ impl Context {
                     .and_then(|w| w.borrow().output.as_ref().and_then(|o| o.upgrade()))
             });
         self.focus_next_visible_on(output);
+    }
+
+    /// Minimize every shown window of `window_id`'s application on all
+    /// outputs, `window_id` last, so its icon is the one selected. A window
+    /// without an app ID is minimized alone.
+    fn minimize_app(&mut self, window_id: WindowId) {
+        if let Some(app_id) = self.app_id_of(window_id) {
+            let others = self.shown_windows_least_recent_first(|id, w| {
+                id != window_id && w.app_id.as_deref() == Some(app_id.as_str())
+            });
+            for id in others {
+                self.minimize_window(id, false);
+            }
+        }
+        self.minimize_window(window_id, true);
+    }
+
+    /// Minimize every shown window on all outputs that isn't of
+    /// `window_id`'s application, which keeps the focus. Only `window_id`
+    /// itself stays when it has no app ID.
+    fn minimize_other_apps(&mut self, window_id: WindowId) {
+        let app_id = self.app_id_of(window_id);
+        let others = self.shown_windows_least_recent_first(|id, w| {
+            id != window_id && (app_id.is_none() || w.app_id != app_id)
+        });
+        for id in others {
+            self.minimize_window(id, false);
+        }
+    }
+
+    fn app_id_of(&self, window_id: WindowId) -> Option<String> {
+        self.windows
+            .get(&window_id)
+            .and_then(|w| w.borrow().app_id.clone())
+            .filter(|app_id| !app_id.is_empty())
+    }
+
+    /// The shown windows `filter` accepts, least recently focused first, so
+    /// minimizing them in this order lines their icons up the way minimizing
+    /// them one by one would.
+    fn shown_windows_least_recent_first(
+        &self,
+        filter: impl Fn(WindowId, &Window) -> bool,
+    ) -> Vec<WindowId> {
+        let mut windows: Vec<WindowId> = self
+            .windows
+            .iter()
+            .filter(|&(&id, w)| {
+                let w = w.borrow();
+                !w.hidden && filter(id, &w)
+            })
+            .map(|(&id, _)| id)
+            .collect();
+        windows.sort_by_key(|id| {
+            let recency = self.focus_stack.iter().position(|f| f == id);
+            (std::cmp::Reverse(recency.unwrap_or(usize::MAX)), *id)
+        });
+        windows
     }
 
     /// End an icon selection made by minimizing with a key binding, now that
@@ -4824,6 +4892,82 @@ mod tests {
         ctx.hide_window(11);
         assert_eq!(ctx.focused_window, Some(12));
         assert!(!ctx.icon_focus_until_release);
+    }
+
+    fn add_app_window(ctx: &mut Context, id: WindowId, output_id: OutputId, app_id: &str) {
+        add_stacked_window(ctx, id, output_id, false);
+        ctx.windows[&id].borrow_mut().app_id = Some(app_id.to_string());
+    }
+
+    #[test]
+    fn hiding_the_app_minimizes_its_windows_on_all_outputs() {
+        let mut ctx = context_with_output_ids(&[1, 2]);
+        add_app_window(&mut ctx, 10, 1, "foot");
+        add_app_window(&mut ctx, 11, 1, "firefox");
+        add_app_window(&mut ctx, 12, 2, "foot");
+        add_app_window(&mut ctx, 13, 1, "foot");
+        ctx.focus(12);
+        ctx.focus(10);
+
+        ctx.execute_action(Action::HideFocusedApp, 1);
+
+        assert!(hidden(&ctx, 10) && hidden(&ctx, 12) && hidden(&ctx, 13));
+        assert!(!hidden(&ctx, 11));
+        assert_eq!(ctx.focused_window, Some(11));
+        // The focused window was minimized last, after the less recently
+        // focused ones.
+        let seq = |id| ctx.windows[&id].borrow().minimize_seq;
+        assert!(seq(13) < seq(12) && seq(12) < seq(10));
+    }
+
+    #[test]
+    fn hiding_an_app_without_an_app_id_minimizes_only_its_window() {
+        let mut ctx = context_with_output_ids(&[1]);
+        add_stacked_window(&mut ctx, 10, 1, false);
+        add_stacked_window(&mut ctx, 11, 1, false);
+        ctx.focus(10);
+
+        ctx.execute_action(Action::HideFocusedApp, 1);
+
+        assert!(hidden(&ctx, 10));
+        assert!(!hidden(&ctx, 11));
+        assert_eq!(ctx.focused_window, Some(11));
+    }
+
+    #[test]
+    fn hiding_other_apps_keeps_the_focused_apps_windows() {
+        let mut ctx = context_with_output_ids(&[1, 2]);
+        add_app_window(&mut ctx, 10, 1, "foot");
+        add_app_window(&mut ctx, 11, 1, "firefox");
+        add_app_window(&mut ctx, 12, 2, "foot");
+        add_app_window(&mut ctx, 13, 2, "gimp");
+        add_stacked_window(&mut ctx, 14, 1, false);
+        ctx.focus(13);
+        ctx.focus(11);
+        ctx.focus(10);
+
+        ctx.execute_action(Action::HideOtherApps, 1);
+
+        assert!(!hidden(&ctx, 10) && !hidden(&ctx, 12));
+        assert!(hidden(&ctx, 11) && hidden(&ctx, 13) && hidden(&ctx, 14));
+        assert_eq!(ctx.focused_window, Some(10));
+        let seq = |id| ctx.windows[&id].borrow().minimize_seq;
+        assert!(seq(14) < seq(13) && seq(13) < seq(11));
+    }
+
+    #[test]
+    fn hiding_other_apps_without_an_app_id_keeps_only_the_focused_window() {
+        let mut ctx = context_with_output_ids(&[1]);
+        add_stacked_window(&mut ctx, 10, 1, false);
+        add_stacked_window(&mut ctx, 11, 1, false);
+        add_app_window(&mut ctx, 12, 1, "foot");
+        ctx.focus(10);
+
+        ctx.execute_action(Action::HideOtherApps, 1);
+
+        assert!(!hidden(&ctx, 10));
+        assert!(hidden(&ctx, 11) && hidden(&ctx, 12));
+        assert_eq!(ctx.focused_window, Some(10));
     }
 
     #[test]
