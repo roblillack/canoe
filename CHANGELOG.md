@@ -34,7 +34,7 @@ While pre-1.0, the minor version is bumped for breaking changes.
   inhibitors keep them on. Windows of monitors that look unplugged while off
   wait for them to come back. Outputs turned off through
   wlr-output-power-management (e.g. `wlopm`) stay off until turned on that
-  way. (#45)
+  way. (#45, #132)
 
 ### Changed
 
