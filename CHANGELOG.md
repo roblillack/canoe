@@ -27,7 +27,7 @@ While pre-1.0, the minor version is bumped for breaking changes.
   after the session went idle, with the screens fading to black over the first
   second, on `loginctl lock-session`, and before the system sleeps, so waking
   never shows the desktop. logind's `LockedHint` follows the lock. A locker
-  that dies is started again. `lock_cmd = []` means no locker.
+  that dies is started again. `lock_cmd = []` means no locker. (#128)
 
 ### Changed
 
