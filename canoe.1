@@ -328,6 +328,15 @@ OUTPUTS).
 With false, new outputs are lined up left to right.
 Default: true.
 .TP
+\f[B]idle_after\f[R] = \f[I]seconds\f[R]
+Seconds without input after which Canoe tells
+\f[B]systemd\-logind\f[R](8) the session is idle (its IdleHint), which
+logind\(cqs IdleAction acts on.
+A program holding off idling through idle\-inhibit keeps the session
+busy.
+0 never reports the session as idle.
+Default: 300.
+.TP
 \f[B]emulate_sway\f[R] = true | false
 Answer sway\(cqs IPC on the socket \f[B]SWAYSOCK\f[R] names (set for
 programs Canoe launches), telling where outputs and windows are and
