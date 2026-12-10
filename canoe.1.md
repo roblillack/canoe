@@ -309,6 +309,13 @@ setting with its default comes with Canoe as *contrib/canoe.toml*.
   holding off idling through idle-inhibit keeps the session busy. 0 never
   reports the session as idle. Default: 300.
 
+**lock_delay** = *seconds*
+: Seconds after the session went idle until Canoe runs **lock_cmd**, unless
+  there was input meanwhile. Canoe also locks on **loginctl lock-session**
+  and before the system sleeps, holding off sleep until every monitor shows
+  the lock (4 seconds at most), and sets the session's LockedHint while it is
+  locked. Default: 1.
+
 **emulate_sway** = true | false
 : Answer sway's IPC on the socket **SWAYSOCK** names (set for programs Canoe
   launches), telling where outputs and windows are and which is focused, for

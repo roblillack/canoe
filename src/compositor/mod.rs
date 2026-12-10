@@ -18,6 +18,7 @@ pub mod icon_tooltip;
 pub mod idle;
 pub mod input;
 pub mod kwin_screenshot;
+pub mod lock;
 pub mod logind;
 pub mod memory;
 pub mod output_profiles;
@@ -496,6 +497,12 @@ pub struct State {
     pub kwin_screenshot: Option<kwin_screenshot::KwinScreenshot>,
     /// The connection to logind, for a canoe on a seat's monitors.
     pub logind: Option<logind::Logind>,
+    /// Canoe shows the session on a seat's monitors, rather than in a
+    /// window or headless: it takes part in the login session, and locks
+    /// the screen when the session goes idle.
+    pub session_owner: bool,
+    /// Locks the screen `lock_delay` after the session went idle.
+    pub idle_lock_timer: Option<smithay::reexports::calloop::RegistrationToken>,
     /// sway's IPC socket, while emulated (`emulate_sway`).
     pub sway_ipc: Option<sway_ipc::SwayIpc>,
     /// Looks after `ipc_server`'s connections while there are any.
@@ -726,6 +733,8 @@ impl State {
             ipc_server: None,
             kwin_screenshot: None,
             logind: None,
+            session_owner: false,
+            idle_lock_timer: None,
             sway_ipc: None,
             ipc_timer: None,
             trim_timer: None,

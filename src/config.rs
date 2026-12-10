@@ -295,6 +295,9 @@ pub struct Config {
     /// Seconds without input after which the session is idle, as logind
     /// is told; 0 never.
     pub idle_after: u64,
+    /// Seconds after the session went idle until the screen locks, unless
+    /// there is input meanwhile.
+    pub lock_delay: u64,
     pub main_modifier: MainModifier,
     /// Which windows the window lists show.
     pub window_list_scope: WindowListScope,
@@ -466,6 +469,7 @@ impl Default for Config {
             emulate_kwin: false,
             remember_outputs: true,
             idle_after: 300,
+            lock_delay: 1,
             main_modifier: MainModifier::default(),
             window_list_scope: WindowListScope::default(),
 
@@ -664,6 +668,7 @@ struct FileConfig {
     emulate_kwin: Option<bool>,
     remember_outputs: Option<bool>,
     idle_after: Option<u64>,
+    lock_delay: Option<u64>,
     launcher_cmd: Option<StringOrVec>,
     terminal_cmd: Option<StringOrVec>,
     lock_cmd: Option<StringOrVec>,
@@ -1277,6 +1282,9 @@ impl Config {
         if let Some(seconds) = file.idle_after {
             self.idle_after = seconds;
         }
+        if let Some(seconds) = file.lock_delay {
+            self.lock_delay = seconds;
+        }
         if let Some(launcher_cmd) = string_or_vec(file.launcher_cmd) {
             let launcher_cmd = clean_cmd_args(launcher_cmd);
             if !launcher_cmd.is_empty() {
@@ -1578,6 +1586,7 @@ mod tests {
         assert_eq!(config.emulate_kwin, defaults.emulate_kwin);
         assert_eq!(config.remember_outputs, defaults.remember_outputs);
         assert_eq!(config.idle_after, defaults.idle_after);
+        assert_eq!(config.lock_delay, defaults.lock_delay);
         assert_eq!(
             (config.keyboard.repeat_rate, config.keyboard.repeat_delay),
             (

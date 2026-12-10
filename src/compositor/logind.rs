@@ -38,12 +38,11 @@ use futures_util::StreamExt;
 use smithay::reexports::calloop::channel::{self, Channel, Event, Sender};
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{LoopHandle, RegistrationToken};
-use smithay::reexports::wayland_server::Resource;
 use zbus::message::Type as MessageType;
 use zbus::zvariant::OwnedObjectPath;
 use zbus::MatchRule;
 
-use super::{LockState, State};
+use super::State;
 
 const LOGIND: &str = "org.freedesktop.login1";
 const MANAGER_PATH: &str = "/org/freedesktop/login1";
@@ -295,11 +294,6 @@ impl State {
         self.apply_lock_config();
     }
 
-    /// Whether there is a locker to run: `lock_cmd` isn't empty.
-    fn has_locker(&self) -> bool {
-        !self.context.borrow().config.lock_cmd.is_empty()
-    }
-
     /// Hold off sleep while there is a locker to run before it, and only
     /// then: without one, sleep isn't delayed at all.
     pub fn apply_lock_config(&mut self) {
@@ -349,26 +343,6 @@ impl State {
             logind.idle = idle;
             logind.update();
         }
-    }
-
-    /// Run `lock_cmd`, unless a locker has the session already or there is
-    /// none to run: what `loginctl lock-session`, the lock binding and
-    /// `canoe lock` do.
-    pub fn start_locker(&mut self) -> Result<(), String> {
-        if !self.has_locker() {
-            return Err("there is no screen locker: lock_cmd is empty".to_string());
-        }
-        let locked = self.lock_state != LockState::Unlocked
-            || self
-                .session_lock
-                .as_ref()
-                .is_some_and(|lock| lock.is_alive());
-        if locked {
-            return Err("the screen is already locked".to_string());
-        }
-        let context = self.context.borrow();
-        context.spawn(&context.config.lock_cmd);
-        Ok(())
     }
 
     /// The locker's lock is up (or was let go): tell logind.

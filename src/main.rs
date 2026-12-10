@@ -406,12 +406,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     state.apply_kwin_emulation();
 
     // Take part in the login session, as the session on a seat's monitors:
-    // tell logind when it is idle or locked. A canoe in a window or headless
-    // is a guest of another session, unless a test asks it to, with
-    // CANOE_LOGIND=1.
-    if args.backend == BackendKind::Udev
-        || std::env::var_os("CANOE_LOGIND").is_some_and(|v| v == "1")
-    {
+    // tell logind when it is idle or locked, and lock on idling. A canoe in a
+    // window or headless is a guest of another session, unless a test asks
+    // it to, with CANOE_LOGIND=1.
+    state.session_owner = args.backend == BackendKind::Udev
+        || std::env::var_os("CANOE_LOGIND").is_some_and(|v| v == "1");
+    if state.session_owner {
         state.start_logind();
     }
 

@@ -405,7 +405,7 @@ When a program like `swaybg` draws your wallpaper, set `desktop_background =
 "transparent"`, as above; see [Desktop and wallpapers](#desktop-and-wallpapers)
 for why.
 
-### Idling
+### Idling and locking
 
 After `idle_after` seconds without input (300 by default), Canoe tells logind
 the session is idle, so `loginctl show-session` reports `IdleHint=yes`, and
@@ -415,11 +415,20 @@ unless `IdleAction=` is set in logind.conf, e.g. `IdleAction=suspend` to
 suspend once every session has been idle for `IdleActionSec`. `idle_after = 0`
 never reports the session as idle.
 
+`lock_delay` seconds after the session went idle (1 by default), Canoe runs
+`lock_cmd`, unless there was input meanwhile. It also locks on `loginctl
+lock-session`, and before the system sleeps: it holds off sleep until every
+monitor shows the lock, for 4 seconds at most, so waking up never shows the
+desktop. `loginctl show-session` reports `LockedHint=yes` while the screen is
+locked. With `lock_cmd = []`, nothing locks.
+
 ```toml
 idle_after = 600
+lock_delay = 5
 ```
 
-This needs no external tool like `swayidle`.
+This needs no external tool like `swayidle`. A Canoe in a window or headless
+leaves idling and locking to the session it runs in.
 
 ### Environment variables
 
