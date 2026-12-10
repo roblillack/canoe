@@ -138,10 +138,11 @@ Focus the next window of the same application.
 Toggle fullscreen.
 .TP
 \f[B]Super+Up\f[R]
-Maximize the focused window.
+Maximize the focused window, unless it has a fixed size.
 .TP
 \f[B]Super+Down\f[R]
 Unfullscreen or unmaximize the focused window; otherwise minimize it.
+A window maximized at a fixed size is minimized right away.
 .TP
 \f[B]Super+M\f[R]
 Minimize the focused window.
@@ -158,6 +159,8 @@ Minimize all windows; press again to bring them back.
 \f[B]Super+Left\f[R], \f[B]Super+Right\f[R]
 Snap the focused window to the left or right half of the output; restore
 it if it is snapped to the other side.
+A window maximized at a fixed size stays as it is, and doesn\(cqt move
+on \f[B]Super\f[R]+drag either.
 .TP
 \f[B]Super+Shift+\f[R]\f[I]Arrow\f[R]
 Focus the output in that direction.

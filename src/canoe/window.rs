@@ -292,6 +292,13 @@ impl Window {
             && self.max_height == self.min_height
     }
 
+    /// True when the window is maximized and pinned to a fixed size, as an
+    /// overlay covering the display is: the client takes no other size, so
+    /// the user can't snap it, restore it or drag it off its place.
+    pub fn is_pinned_maximized(&self) -> bool {
+        self.maximized && self.is_fixed_size()
+    }
+
     /// Whether the user may resize this window by dragging its borders.
     pub fn is_resizable(&self) -> bool {
         !self.is_fixed_size()
@@ -718,13 +725,15 @@ impl Window {
     }
 
     /// Start a move operation, which restores a maximized or snapped window
-    /// by `anchor` once the pointer moves.
+    /// by `anchor` once the pointer moves. A pinned maximized window isn't
+    /// restored, and so stays put (see `apply_op_delta`).
     pub fn start_move(&mut self, seat: Weak<RefCell<super::Seat>>, anchor: RestoreAnchor) {
+        let restore = (self.maximized || self.snap_state.is_some()) && !self.is_pinned_maximized();
         self.operator = Operator::Move {
             start_x: self.x,
             start_y: self.y,
             seat: Some(seat),
-            restore: (self.maximized || self.snap_state.is_some()).then_some(anchor),
+            restore: restore.then_some(anchor),
         };
     }
 
@@ -766,6 +775,10 @@ impl Window {
     /// Apply operation delta
     pub fn apply_op_delta(&mut self, dx: i32, dy: i32) {
         match &self.operator {
+            // Maximized or snapped again while being moved — by a key, or by
+            // a client that wants to stay maximized — the window keeps its
+            // place. (The restore a move starts with comes before any delta.)
+            Operator::Move { .. } if self.maximized || self.snap_state.is_some() => {}
             Operator::Move {
                 start_x, start_y, ..
             } => {
@@ -828,5 +841,24 @@ impl std::fmt::Debug for Window {
             .field("floating", &self.floating)
             .field("hidden", &self.hidden)
             .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_maximized_during_a_move_stays_put() {
+        let mut w = Window::new(1);
+        w.set_position(100, 100);
+        w.start_move(Weak::new(), RestoreAnchor::Pointer);
+        w.apply_op_delta(50, 20);
+        assert_eq!((w.x, w.y), (150, 120));
+
+        w.maximized = true;
+        w.set_position(0, 0);
+        w.apply_op_delta(80, 40);
+        assert_eq!((w.x, w.y), (0, 0));
     }
 }
