@@ -420,7 +420,8 @@ never reports the session as idle.
 lock-session`, and before the system sleeps: it holds off sleep until every
 monitor shows the lock, for 4 seconds at most, so waking up never shows the
 desktop. `loginctl show-session` reports `LockedHint=yes` while the screen is
-locked. With `lock_cmd = []`, nothing locks.
+locked. Should the locker die, the screen stays locked and Canoe starts it
+again. With `lock_cmd = []`, nothing locks.
 
 ```toml
 idle_after = 600

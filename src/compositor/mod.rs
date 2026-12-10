@@ -503,6 +503,10 @@ pub struct State {
     pub session_owner: bool,
     /// Locks the screen `lock_delay` after the session went idle.
     pub idle_lock_timer: Option<smithay::reexports::calloop::RegistrationToken>,
+    /// Runs `lock_cmd` again after the locker died with the session locked.
+    pub locker_restart: Option<smithay::reexports::calloop::RegistrationToken>,
+    /// When the locker was last started again that way.
+    pub locker_restarted: Option<Instant>,
     /// sway's IPC socket, while emulated (`emulate_sway`).
     pub sway_ipc: Option<sway_ipc::SwayIpc>,
     /// Looks after `ipc_server`'s connections while there are any.
@@ -529,11 +533,18 @@ pub struct State {
 #[derive(Default)]
 pub struct ClientState {
     pub compositor_state: CompositorClientState,
+    /// Tells the event loop the client went away, see
+    /// [`State::locker_maybe_gone`].
+    pub gone: Option<smithay::reexports::calloop::channel::Sender<()>>,
 }
 
 impl ClientData for ClientState {
     fn initialized(&self, _client_id: ClientId) {}
-    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
+    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {
+        if let Some(gone) = &self.gone {
+            let _ = gone.send(());
+        }
+    }
 }
 
 impl State {
@@ -624,11 +635,16 @@ impl State {
         // Listen for clients.
         let source = ListeningSocketSource::new_auto()?;
         let socket_name = source.socket_name().to_os_string();
-        loop_handle.insert_source(source, |stream, _, state: &mut State| {
-            if let Err(err) = state
-                .display_handle
-                .insert_client(stream, Arc::new(ClientState::default()))
-            {
+        let (client_gone, clients_gone) = smithay::reexports::calloop::channel::channel();
+        loop_handle.insert_source(clients_gone, |_, _, state: &mut State| {
+            state.locker_maybe_gone();
+        })?;
+        loop_handle.insert_source(source, move |stream, _, state: &mut State| {
+            let client = ClientState {
+                gone: Some(client_gone.clone()),
+                ..ClientState::default()
+            };
+            if let Err(err) = state.display_handle.insert_client(stream, Arc::new(client)) {
                 eprintln!("canoe: failed to add client: {err}");
             }
         })?;
@@ -735,6 +751,8 @@ impl State {
             logind: None,
             session_owner: false,
             idle_lock_timer: None,
+            locker_restart: None,
+            locker_restarted: None,
             sway_ipc: None,
             ipc_timer: None,
             trim_timer: None,

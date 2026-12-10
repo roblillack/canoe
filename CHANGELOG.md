@@ -26,7 +26,8 @@ While pre-1.0, the minor version is bumped for breaking changes.
 - Canoe locks the screen with `lock_cmd`: `lock_delay` seconds (1 by default)
   after the session went idle, on `loginctl lock-session`, and before the
   system sleeps, so waking never shows the desktop. logind's `LockedHint`
-  follows the lock. `lock_cmd = []` means no locker.
+  follows the lock. A locker that dies is started again. `lock_cmd = []`
+  means no locker.
 
 ### Changed
 
