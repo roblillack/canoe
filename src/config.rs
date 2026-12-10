@@ -469,7 +469,7 @@ impl Default for Config {
             emulate_kwin: false,
             remember_outputs: true,
             idle_after: 300,
-            lock_delay: 1,
+            lock_delay: 3,
             main_modifier: MainModifier::default(),
             window_list_scope: WindowListScope::default(),
 

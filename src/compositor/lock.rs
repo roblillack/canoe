@@ -8,8 +8,9 @@
 //!   [`super::logind`]),
 //! - `lock_delay` seconds after the session went idle (see [`super::idle`]),
 //!   unless there was input meanwhile. The screen fades to black over the
-//!   first second of that time and stays black until the lock, so whoever
-//!   is still there sees it coming and can move the mouse.
+//!   first 3 seconds of that time (all of it, if shorter) and stays black
+//!   until the lock, so whoever is still there sees it coming and can move
+//!   the mouse.
 //!   Only as the session on a seat's monitors: a Canoe in a window or
 //!   headless leaves that to its host.
 //!
@@ -28,7 +29,7 @@ use super::{LockState, State};
 
 /// How long the screens take to fade to black before locking on idle, at
 /// most: with a longer `lock_delay`, they stay black until the lock.
-const IDLE_FADE: Duration = Duration::from_secs(1);
+const IDLE_FADE: Duration = Duration::from_secs(3);
 
 /// The screens fading to black between the session going idle and the
 /// lock.

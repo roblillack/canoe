@@ -23,9 +23,9 @@ While pre-1.0, the minor version is bumped for breaking changes.
 - Canoe tells logind when the session is idle (`IdleHint`), after
   `idle_after` seconds without input (300 by default) while no program holds
   off idling, so logind's `IdleAction` works. (#127)
-- Canoe locks the screen with `lock_cmd`: `lock_delay` seconds (1 by default)
+- Canoe locks the screen with `lock_cmd`: `lock_delay` seconds (3 by default)
   after the session went idle, with the screens fading to black over the first
-  second, on `loginctl lock-session`, and before the system sleeps, so waking
+  3 seconds, on `loginctl lock-session`, and before the system sleeps, so waking
   never shows the desktop. logind's `LockedHint` follows the lock. A locker
   that dies is started again. `lock_cmd = []` means no locker. (#128)
 

@@ -415,15 +415,15 @@ unless `IdleAction=` is set in logind.conf, e.g. `IdleAction=suspend` to
 suspend once every session has been idle for `IdleActionSec`. `idle_after = 0`
 never reports the session as idle.
 
-`lock_delay` seconds after the session went idle (1 by default), Canoe runs
+`lock_delay` seconds after the session went idle (3 by default), Canoe runs
 `lock_cmd`, unless there was input meanwhile. The screens fade to black over
-the first second of that time and stay black until the lock; moving the mouse
-meanwhile keeps the screen from locking. It also locks on `loginctl
-lock-session`, and before the system sleeps: it holds off sleep until every
-monitor shows the lock, for 4 seconds at most, so waking up never shows the
-desktop. `loginctl show-session` reports `LockedHint=yes` while the screen is
-locked. Should the locker die, the screen stays locked and Canoe starts it
-again. With `lock_cmd = []`, nothing locks.
+the first 3 seconds of that time (all of it, if shorter) and stay black until
+the lock; moving the mouse meanwhile keeps the screen from locking. It also
+locks on `loginctl lock-session`, and before the system sleeps: it holds off
+sleep until every monitor shows the lock, for 4 seconds at most, so waking up
+never shows the desktop. `loginctl show-session` reports `LockedHint=yes`
+while the screen is locked. Should the locker die, the screen stays locked and
+Canoe starts it again. With `lock_cmd = []`, nothing locks.
 
 ```toml
 idle_after = 600

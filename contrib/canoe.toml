@@ -68,10 +68,11 @@
 #idle_after = 300
 
 # Seconds after the session went idle until Canoe runs lock_cmd, unless
-# there is input meanwhile. The screens fade to black over its first second
-# and stay black until the lock. Canoe also locks on `loginctl lock-session` and
-# before the system sleeps. lock_cmd = [] turns all of this off.
-#lock_delay = 1
+# there is input meanwhile. The screens fade to black over its first 3
+# seconds (all of it, if shorter) and stay black until the lock. Canoe also
+# locks on `loginctl lock-session` and before the system sleeps.
+# lock_cmd = [] turns all of this off.
+#lock_delay = 3
 
 # Pretend to be sway and KWin for screenshot tools that only work with them
 # (see Screenshots in the README). Changes apply on reload.
