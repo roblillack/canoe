@@ -13,7 +13,7 @@ While pre-1.0, the minor version is bumped for breaking changes.
 ### Added
 
 - Super+Alt+H minimizes the windows of every application but the focused
-  one.
+  one. (#131)
 - A system-wide configuration in `/etc/xdg/canoe/canoe.toml`, or under
   another directory of `XDG_CONFIG_DIRS`. Canoe reads it for users without a
   configuration of their own.
@@ -24,7 +24,7 @@ While pre-1.0, the minor version is bumped for breaking changes.
 ### Changed
 
 - Super+H minimizes every window of the focused window's application, not
-  only the focused window. Super+M still minimizes just the one.
+  only the focused window. Super+M still minimizes just the one. (#131)
 - Canoe reads its configuration from `$XDG_CONFIG_HOME/canoe/canoe.toml`.
   Without `XDG_CONFIG_HOME` that is still `~/.config/canoe/canoe.toml`.
 
