@@ -111,16 +111,9 @@ impl State {
     /// Offer explicit sync to programs started from now on, or stop offering
     /// it. Programs that already use it keep it: taking the global away
     /// would disconnect them or leave them waiting on buffers forever.
-    fn apply_render_config(&mut self) {
+    pub fn apply_render_config(&mut self) {
         let on = self.context.borrow().config.render.explicit_sync;
-        let was = self.syncobj_offered.swap(on, Ordering::Relaxed);
-        if self.syncobj_state.is_some() && on != was {
-            if on {
-                eprintln!("canoe: explicit sync is turned on for programs started from now on");
-            } else {
-                eprintln!("canoe: explicit sync is turned off for programs started from now on");
-            }
-        }
+        self.syncobj_offered.store(on, Ordering::Relaxed);
     }
 }
 

@@ -247,25 +247,7 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
     let fd = DrmDeviceFd::new(DeviceFd::from(fd));
     let (drm, drm_notifier) = DrmDevice::new(fd.clone(), true)?;
 
-    // Explicit sync, for clients that say when their GPU is done with a
-    // buffer instead of leaving it to implicit fences. Offered only if the
-    // device can wait on timeline points; the config decides which programs
-    // see it, so a reload can turn it on or off for programs started later.
-    if supports_syncobj_eventfd(&fd) {
-        let offered = state.syncobj_offered.clone();
-        let on = state.context.borrow().config.render.explicit_sync;
-        offered.store(on, Ordering::Relaxed);
-        if !on {
-            eprintln!("canoe: explicit sync is turned off ([render] explicit_sync = false)");
-        }
-        state.syncobj_state = Some(DrmSyncobjState::new_with_filter::<State, _>(
-            &state.display_handle,
-            fd.clone(),
-            move |_| offered.load(Ordering::Relaxed),
-        ));
-    } else {
-        eprintln!("canoe: the GPU can't wait on syncobj timelines, so no explicit sync");
-    }
+    init_syncobj(state, &fd);
 
     let gbm = GbmDevice::new(fd)?;
 
@@ -420,6 +402,27 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
     }
     scan_connectors(state);
     Ok(())
+}
+
+/// Offer linux-drm-syncobj (explicit sync) if `fd`'s GPU can wait on
+/// syncobj timeline points. Otherwise `state.syncobj_state` stays `None` and
+/// clients get implicit sync only. `[render] explicit_sync` decides which
+/// programs see the global, so a reload can change it for programs started
+/// after it.
+fn init_syncobj(state: &mut State, fd: &DrmDeviceFd) {
+    if !supports_syncobj_eventfd(fd) {
+        eprintln!(
+            "canoe: the GPU can't wait on syncobj timelines, so clients get implicit sync only"
+        );
+        return;
+    }
+    state.apply_render_config();
+    let offered = state.syncobj_offered.clone();
+    state.syncobj_state = Some(DrmSyncobjState::new_with_filter::<State, _>(
+        &state.display_handle,
+        fd.clone(),
+        move |_| offered.load(Ordering::Relaxed),
+    ));
 }
 
 /// The number of entries in each of a CRTC's gamma ramps, if it has any.

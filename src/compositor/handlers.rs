@@ -2,6 +2,7 @@
 
 use std::sync::Mutex;
 
+use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::renderer::utils::on_commit_buffer_handler;
 use smithay::desktop::{
     find_popup_root_surface, get_popup_toplevel_coords, layer_map_for_output, PopupKeyboardGrab,
@@ -19,16 +20,18 @@ use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
 use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
 use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::reexports::wayland_server::{Client, Resource};
+use smithay::reexports::wayland_server::{Client, DisplayHandle, Resource};
 use smithay::utils::{Logical, Point, Rectangle, Serial};
 use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::compositor::{
     add_blocker, add_pre_commit_hook, get_parent, is_sync_subsurface, with_states, Blocker,
     BufferAssignment, CompositorClientState, CompositorHandler, CompositorState,
-    SurfaceAttributes,
+    SurfaceAttributes, SurfaceData,
 };
 use smithay::wayland::dmabuf::{get_dmabuf, DmabufHandler, DmabufState, ImportNotifier};
-use smithay::wayland::drm_syncobj::{DrmSyncobjCachedState, DrmSyncobjHandler, DrmSyncobjState};
+use smithay::wayland::drm_syncobj::{
+    DrmSyncPoint, DrmSyncobjCachedState, DrmSyncobjHandler, DrmSyncobjState,
+};
 use smithay::wayland::foreign_toplevel_list::{ForeignToplevelListHandler, ForeignToplevelListState};
 use smithay::wayland::fractional_scale::{with_fractional_scale, FractionalScaleHandler};
 use smithay::wayland::idle_inhibit::IdleInhibitHandler;
@@ -97,45 +100,7 @@ impl CompositorHandler for State {
     /// them. Without this, Chromium flickered on NVIDIA when it drew on the
     /// GPU, and not when it drew on the CPU or through Xwayland.
     fn new_surface(&mut self, surface: &WlSurface) {
-        add_pre_commit_hook::<Self, _>(surface, |state, _dh, surface| {
-            let mut acquire_point = None;
-            let dmabuf = with_states(surface, |states| {
-                acquire_point.clone_from(
-                    &states
-                        .cached_state
-                        .get::<DrmSyncobjCachedState>()
-                        .pending()
-                        .acquire_point,
-                );
-                match states
-                    .cached_state
-                    .get::<SurfaceAttributes>()
-                    .pending()
-                    .buffer
-                    .as_ref()
-                {
-                    Some(BufferAssignment::NewBuffer(buffer)) => get_dmabuf(buffer).cloned().ok(),
-                    _ => None,
-                }
-            });
-            let Some(dmabuf) = dmabuf else {
-                return;
-            };
-            if let Some(acquire_point) = acquire_point {
-                match acquire_point.generate_blocker() {
-                    Ok((blocker, source)) => {
-                        if state.block_commit_on(surface, blocker, source) {
-                            return;
-                        }
-                    }
-                    Err(err) => eprintln!("canoe: cannot wait for an acquire point: {err}"),
-                }
-            }
-            // Err means the buffer is ready already.
-            if let Ok((blocker, source)) = dmabuf.generate_blocker(Interest::READ) {
-                state.block_commit_on(surface, blocker, source);
-            }
-        });
+        add_pre_commit_hook::<Self, _>(surface, Self::wait_for_buffer);
     }
 
     fn client_compositor_state<'a>(&self, client: &'a Client) -> &'a CompositorClientState {
@@ -182,6 +147,62 @@ impl CompositorHandler for State {
 }
 
 impl State {
+    /// Pre-commit hook: hold a commit that attaches a GPU buffer until the
+    /// client's GPU is done drawing into it.
+    fn wait_for_buffer(&mut self, _dh: &DisplayHandle, surface: &WlSurface) {
+        let Some(dmabuf) = with_states(surface, pending_dmabuf) else {
+            return;
+        };
+        match with_states(surface, pending_acquire_point) {
+            Some(point) => self.wait_for_acquire_point(surface, &point),
+            None => self.wait_for_fences(surface, &dmabuf),
+        }
+    }
+
+    /// Hold `surface`'s commit until the client signals `point`.
+    fn wait_for_acquire_point(&mut self, surface: &WlSurface, point: &DrmSyncPoint) {
+        if let Ok((blocker, source)) = point.generate_blocker() {
+            self.block_commit_until(surface, blocker, source);
+        }
+    }
+
+    /// Hold `surface`'s commit until `dmabuf`'s implicit fences are signalled.
+    fn wait_for_fences(&mut self, surface: &WlSurface, dmabuf: &Dmabuf) {
+        // Err means the buffer is ready already.
+        if let Ok((blocker, source)) = dmabuf.generate_blocker(Interest::READ) {
+            self.block_commit_until(surface, blocker, source);
+        }
+    }
+
+    /// Hold `surface`'s commit with `blocker` until `source` fires.
+    /// If `source` can't go in the event loop, hold nothing.
+    fn block_commit_until<S>(
+        &mut self,
+        surface: &WlSurface,
+        blocker: impl Blocker + Send + 'static,
+        source: S,
+    ) where
+        S: EventSource<Event = (), Ret = std::io::Result<()>> + 'static,
+    {
+        let Some(client) = surface.client() else {
+            return;
+        };
+        let inserted = self.loop_handle.insert_source(source, move |_, _, state| {
+            state.apply_unblocked_commits(&client);
+            Ok(())
+        });
+        if inserted.is_ok() {
+            add_blocker(surface, blocker);
+        }
+    }
+
+    /// Apply `client`'s commits that no longer wait on a blocker.
+    fn apply_unblocked_commits(&mut self, client: &Client) {
+        let dh = self.display_handle.clone();
+        self.client_compositor_state(client)
+            .blocker_cleared(self, &dh);
+    }
+
     /// Upload buffers early where the backend wants it (no-op for now).
     fn backend_early_import(&mut self, _surface: &WlSurface) {}
 
@@ -237,6 +258,31 @@ impl State {
     }
 }
 
+/// The GPU buffer that `states`' pending commit attaches, if any.
+fn pending_dmabuf(states: &SurfaceData) -> Option<Dmabuf> {
+    match states
+        .cached_state
+        .get::<SurfaceAttributes>()
+        .pending()
+        .buffer
+        .as_ref()?
+    {
+        BufferAssignment::NewBuffer(buffer) => get_dmabuf(buffer).ok().cloned(),
+        BufferAssignment::Removed => None,
+    }
+}
+
+/// The acquire point of `states`' pending commit, if the client uses
+/// explicit sync.
+fn pending_acquire_point(states: &SurfaceData) -> Option<DrmSyncPoint> {
+    states
+        .cached_state
+        .get::<DrmSyncobjCachedState>()
+        .pending()
+        .acquire_point
+        .clone()
+}
+
 impl BufferHandler for State {
     fn buffer_destroyed(&mut self, _buffer: &WlBuffer) {}
 }
@@ -255,7 +301,7 @@ impl DmabufHandler for State {
     fn dmabuf_imported(
         &mut self,
         _global: &smithay::wayland::dmabuf::DmabufGlobal,
-        dmabuf: smithay::backend::allocator::dmabuf::Dmabuf,
+        dmabuf: Dmabuf,
         notifier: ImportNotifier,
     ) {
         if super::backend::Backend::import_dmabuf(self, &dmabuf) {
@@ -1125,36 +1171,6 @@ impl State {
                 .layer_for_surface(root, WindowSurfaceType::ALL)
                 .is_some()
         })
-    }
-}
-
-impl State {
-    /// Hold `surface`'s commit back with `blocker` until `source` fires.
-    /// Returns false, committing at once, if the source can't be watched.
-    fn block_commit_on<S>(
-        &mut self,
-        surface: &WlSurface,
-        blocker: impl Blocker + Send + 'static,
-        source: S,
-    ) -> bool
-    where
-        S: EventSource<Event = (), Ret = std::io::Result<()>> + 'static,
-    {
-        let Some(client) = surface.client() else {
-            return false;
-        };
-        let inserted = self.loop_handle.insert_source(source, move |_, _, state| {
-            let dh = state.display_handle.clone();
-            state
-                .client_compositor_state(&client)
-                .blocker_cleared(state, &dh);
-            Ok(())
-        });
-        if inserted.is_err() {
-            return false;
-        }
-        add_blocker(surface, blocker);
-        true
     }
 }
 
