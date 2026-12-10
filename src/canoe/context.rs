@@ -885,10 +885,12 @@ impl Context {
                 let Some(window) = self.windows.get(&window_id) else {
                     return;
                 };
+                // A pinned maximized window has no other size to go back to:
+                // it is hidden right away.
                 let (is_fullscreen, is_maximized) = {
                     let w = window.borrow();
                     let fullscreen = !matches!(w.fullscreen, super::window::FullscreenState::None);
-                    (fullscreen, w.maximized)
+                    (fullscreen, w.maximized && !w.is_pinned_maximized())
                 };
                 if is_fullscreen {
                     if let Some(window) = self.windows.get(&window_id) {
@@ -914,7 +916,14 @@ impl Context {
                 }
             }
             Action::MaximizeFocused => {
-                if let Some(window_id) = self.focused_window {
+                // A fixed-size window offers no maximize button either: it
+                // can't take the size, and maximized it would be pinned.
+                let resizable = |id: &WindowId| {
+                    self.windows
+                        .get(id)
+                        .is_some_and(|w| !w.borrow().is_fixed_size())
+                };
+                if let Some(window_id) = self.focused_window.filter(resizable) {
                     self.maximize_window(window_id);
                 }
             }
@@ -2206,6 +2215,14 @@ impl Context {
 
     fn smart_snap_half(&mut self, window_id: WindowId, side: crate::binding::action::SnapSide) {
         use super::window::{FullscreenState, SnapState};
+
+        if self
+            .windows
+            .get(&window_id)
+            .is_some_and(|w| w.borrow().is_pinned_maximized())
+        {
+            return;
+        }
 
         self.update_window_output_from_position(window_id);
 
@@ -4947,6 +4964,109 @@ mod tests {
         ctx.windows.insert(id, Rc::new(RefCell::new(window)));
         ctx.current_output = Some(output_id);
         ctx.maximize_window(id);
+    }
+
+    /// A window that maximized itself and then pinned its size to that,
+    /// like Saudade's overlay, focused.
+    fn add_pinned_maximized(ctx: &mut Context, id: WindowId, output_id: OutputId) {
+        add_window(ctx, id, output_id, (2000, 100, 800, 600));
+        ctx.current_output = Some(output_id);
+        ctx.maximize_window(id);
+        {
+            let mut w = ctx.windows[&id].borrow_mut();
+            let (width, height) = (w.width, w.height);
+            (w.min_width, w.max_width) = (width, width);
+            (w.min_height, w.max_height) = (height, height);
+        }
+        ctx.focused_window = Some(id);
+    }
+
+    fn rect_of(ctx: &Context, id: WindowId) -> (bool, i32, i32, i32, i32) {
+        let w = ctx.windows[&id].borrow();
+        (w.maximized, w.x, w.y, w.width, w.height)
+    }
+
+    #[test]
+    fn a_pinned_maximized_window_does_not_snap() {
+        let mut ctx = context_with_outputs(&[(1, 1920, 0, 1920, 1080)]);
+        add_pinned_maximized(&mut ctx, 10, 1);
+        let before = rect_of(&ctx, 10);
+
+        for side in [
+            crate::binding::action::SnapSide::Left,
+            crate::binding::action::SnapSide::Right,
+        ] {
+            ctx.execute_action(Action::SmartSnapHalf { side }, 1);
+            assert_eq!(rect_of(&ctx, 10), before);
+        }
+        assert_eq!(
+            ctx.windows[&10].borrow().snap_state,
+            Some(super::super::window::SnapState::Maximized)
+        );
+    }
+
+    #[test]
+    fn a_pinned_maximized_window_stays_put_when_dragged() {
+        let mut ctx = context_with_outputs(&[(1, 1920, 0, 1920, 1080)]);
+        add_pinned_maximized(&mut ctx, 10, 1);
+        let before = rect_of(&ctx, 10);
+
+        let mut w = ctx.windows[&10].borrow_mut();
+        w.start_move(
+            std::rc::Weak::new(),
+            crate::canoe::window::RestoreAnchor::Pointer,
+        );
+        assert_eq!(w.take_move_restore(), None);
+        w.apply_op_delta(300, 200);
+        drop(w);
+        assert_eq!(rect_of(&ctx, 10), before);
+    }
+
+    #[test]
+    fn hiding_a_pinned_maximized_window_minimizes_it() {
+        let mut ctx = context_with_outputs(&[(1, 1920, 0, 1920, 1080)]);
+        add_pinned_maximized(&mut ctx, 10, 1);
+
+        ctx.execute_action(Action::SmartHideFocused, 1);
+        let w = ctx.windows[&10].borrow();
+        assert!(w.hidden);
+        assert!(w.maximized);
+    }
+
+    #[test]
+    fn a_fixed_size_window_is_not_maximized_by_key() {
+        let mut ctx = context_with_outputs(&[(1, 1920, 0, 1920, 1080)]);
+        add_window(&mut ctx, 10, 1, (2000, 100, 400, 300));
+        {
+            let mut w = ctx.windows[&10].borrow_mut();
+            (w.min_width, w.max_width, w.min_height, w.max_height) = (400, 400, 300, 300);
+        }
+        ctx.focused_window = Some(10);
+
+        ctx.execute_action(Action::MaximizeFocused, 1);
+        assert_eq!(rect_of(&ctx, 10), (false, 2000, 100, 400, 300));
+    }
+
+    #[test]
+    fn a_maximized_window_that_is_not_pinned_still_restores() {
+        let mut ctx = context_with_outputs(&[(1, 1920, 0, 1920, 1080)]);
+        add_window(&mut ctx, 10, 1, (2000, 100, 800, 600));
+        ctx.current_output = Some(1);
+        ctx.maximize_window(10);
+        ctx.focused_window = Some(10);
+
+        ctx.execute_action(
+            Action::SmartSnapHalf {
+                side: crate::binding::action::SnapSide::Left,
+            },
+            1,
+        );
+        assert!(!ctx.windows[&10].borrow().maximized);
+        ctx.maximize_window(10);
+        ctx.execute_action(Action::SmartHideFocused, 1);
+        let w = ctx.windows[&10].borrow();
+        assert!(!w.maximized);
+        assert!(!w.hidden);
     }
 
     #[test]

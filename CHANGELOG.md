@@ -34,6 +34,10 @@ While pre-1.0, the minor version is bumped for breaking changes.
   (#125)
 - A window that maximizes itself while being dragged stays maximized in place
   instead of following the pointer. (#126)
+- A window maximized at a fixed size, like a layer of sticky notes covering
+  the output, stays as it is: Super+Left/Right and Super+drag leave it be,
+  and Super+Down minimizes it. Super+Up no longer maximizes a fixed-size
+  window, which has no maximize button either.
 
 ## [0.7.0] - 2026-12-04
 
