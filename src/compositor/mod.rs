@@ -507,6 +507,11 @@ pub struct State {
     pub locker_restart: Option<smithay::reexports::calloop::RegistrationToken>,
     /// When the locker was last started again that way.
     pub locker_restarted: Option<Instant>,
+    /// The screens fading to black before the session locks on idling.
+    pub idle_fade: Option<lock::IdleFade>,
+    /// What the fade draws, per output.
+    pub fade_buffers:
+        HashMap<OutputKey, smithay::backend::renderer::element::solid::SolidColorBuffer>,
     /// sway's IPC socket, while emulated (`emulate_sway`).
     pub sway_ipc: Option<sway_ipc::SwayIpc>,
     /// Looks after `ipc_server`'s connections while there are any.
@@ -753,6 +758,8 @@ impl State {
             idle_lock_timer: None,
             locker_restart: None,
             locker_restarted: None,
+            idle_fade: None,
+            fade_buffers: HashMap::new(),
             sway_ipc: None,
             ipc_timer: None,
             trim_timer: None,
@@ -842,6 +849,7 @@ impl State {
     /// rendering `output`.
     pub fn post_render(&mut self, output: &Output) {
         self.advance_warps();
+        self.advance_idle_fade();
         let time = self.start_time.elapsed();
         for window in &self.windows {
             if window.hidden {

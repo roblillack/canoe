@@ -311,7 +311,8 @@ setting with its default comes with Canoe as *contrib/canoe.toml*.
 
 **lock_delay** = *seconds*
 : Seconds after the session went idle until Canoe runs **lock_cmd**, unless
-  there was input meanwhile. Canoe also locks on **loginctl lock-session**
+  there was input meanwhile. The screens fade to black over its first second
+  and stay black until the lock. Canoe also locks on **loginctl lock-session**
   and before the system sleeps, holding off sleep until every monitor shows
   the lock (4 seconds at most), and sets the session's LockedHint while it is
   locked. Default: 1.

@@ -927,6 +927,8 @@ impl SessionLockHandler for State {
         self.session_lock = Some(confirmation.ext_session_lock().clone());
         self.lock_state = LockState::Locking;
         self.locker = Some(confirmation);
+        // The lock covers the screens now, rather than the fade before it.
+        self.idle_fade = None;
         self.session_locked_changed(true);
         self.check_lock_complete();
         // Don't keep the locker waiting on outputs that never show it.

@@ -588,7 +588,25 @@ impl State {
         }
         drop(context);
 
-        let mut elements = self.cursor_elements(renderer, output, geometry, scale);
+        let mut elements = Vec::new();
+        // Fading to black before the session locks: above everything, the
+        // pointer too.
+        if let Some(alpha) = self.idle_fade_alpha() {
+            let color = [0.0, 0.0, 0.0, alpha];
+            let fade = self
+                .fade_buffers
+                .entry(output_key)
+                .or_insert_with(|| SolidColorBuffer::new(geometry.size, color));
+            fade.update(geometry.size, color);
+            elements.push(CanoeElement::Solid(SolidColorRenderElement::from_buffer(
+                fade,
+                Point::<i32, Physical>::from((0, 0)),
+                scale,
+                1.0,
+                Kind::Unspecified,
+            )));
+        }
+        elements.extend(self.cursor_elements(renderer, output, geometry, scale));
         elements.extend(bottom_up.into_iter().rev());
         elements
     }
