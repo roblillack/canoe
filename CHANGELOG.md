@@ -32,6 +32,8 @@ While pre-1.0, the minor version is bumped for breaking changes.
 - Windows no longer look active after a click gives a layer surface, like a
   dock or sticky notes, the keyboard. A click on the desktop takes it back.
   (#125)
+- A window that maximizes itself while being dragged stays maximized in place
+  instead of following the pointer. (#126)
 
 ## [0.7.0] - 2026-12-04
 
