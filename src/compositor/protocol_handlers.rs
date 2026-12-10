@@ -120,6 +120,7 @@ impl State {
             self.forget_retired_wl_outputs(index);
             self.outputs[index].global = Some(output.create_global::<State>(&self.display_handle));
             self.output_changed(output);
+            self.output_connected_while_asleep(output);
         } else {
             self.output_power_state.output_removed(output);
             // The output keeps its CRTC: don't leave a client's ramps on it.

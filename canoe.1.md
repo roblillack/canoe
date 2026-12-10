@@ -319,10 +319,12 @@ setting with its default comes with Canoe as *contrib/canoe.toml*.
   off sleep until every monitor shows the lock (4 seconds at most), and sets
   the session's LockedHint while it is locked. Default: 3.
 
-**display_off_after** = *SECONDS*
-: Seconds without input, and without a program or **logind**(8) holding off
-  idling, after which Canoe turns the monitors off. Input turns them back on
-  and goes nowhere itself. 0 never turns them off. Default: 300.
+**display_off_delay** = *seconds*
+: Seconds after the screen locked, or after the last input on the lock
+  screen, until Canoe turns the monitors off; without a locker, seconds after
+  the session went idle. Input turns them back on and goes nowhere itself.
+  An **idle** block inhibitor of **systemd-logind**(8) keeps them on. 0 never
+  turns them off. Default: 300.
 
 **emulate_sway** = true | false
 : Answer sway's IPC on the socket **SWAYSOCK** names (set for programs Canoe

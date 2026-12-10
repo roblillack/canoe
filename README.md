@@ -430,9 +430,21 @@ never shows the desktop. `loginctl show-session` reports `LockedHint=yes`
 while the screen is locked. Should the locker die, the screen stays locked and
 Canoe starts it again. With `lock_cmd = []`, nothing locks.
 
+`display_off_delay` seconds after the screen locked (300 by default), Canoe
+turns the monitors off; input on the lock screen starts the count over.
+Without a locker, the monitors turn off `display_off_delay` seconds after the
+session went idle. The next input turns them back on and goes nowhere itself,
+so the key pressed to wake them doesn't reach a window. logind's `idle`
+inhibitors (`systemd-inhibit --what=idle`) keep the monitors on;
+`display_off_delay = 0` never turns them off. Many monitors look unplugged
+while off: their windows wait for them to come back, rather than moving to
+another monitor, and a monitor comes back in the mode it had. Outputs a
+client like `wlopm` turned off stay off until it turns them on again.
+
 ```toml
 idle_after = 600
 lock_delay = 5
+display_off_delay = 120
 ```
 
 This needs no external tool like `swayidle`. A Canoe in a window or headless

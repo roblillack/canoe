@@ -185,6 +185,7 @@ impl State {
         let idle = self.idle.is_idle();
         self.logind_idle(idle);
         self.lock_on_idle(idle);
+        self.display_off_on_idle(idle);
     }
 
     /// The program holding off idling through `surface` stopped, or exited.

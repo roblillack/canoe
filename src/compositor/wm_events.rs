@@ -870,7 +870,7 @@ impl State {
         self.output_changed(&output);
         self.announce_lids();
         self.queue_output_profile();
-        self.display_activity("a monitor connected");
+        self.output_connected_while_asleep(&output);
     }
 
     pub fn remove_output(&mut self, output: &Output) {
@@ -1115,6 +1115,7 @@ impl State {
             let keyboard = self.seat.get_keyboard().unwrap();
             keyboard.set_focus(self, None, Serial::from(0));
         }
+        self.display_off_on_lock(locked);
         self.schedule_wm();
         self.queue_redraw_all();
     }
