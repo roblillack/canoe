@@ -38,6 +38,20 @@ use crate::wm::WindowKey;
 /// proposed with it.
 pub(super) const POSITION_SYNC_TIMEOUT: Duration = Duration::from_millis(150);
 
+/// What happened to a layer surface's hold on the keyboard, for the window
+/// manager's focus.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LayerFocus {
+    /// A layer surface took the keyboard for as long as it wants it.
+    Exclusive,
+    /// A click gave a layer surface the keyboard.
+    OnDemand,
+    /// The layer surface let go of the keyboard, or went away.
+    Released,
+    /// A click on the desktop took the keyboard from the layer surface.
+    ReleasedToDesktop,
+}
+
 /// How long the global of an output that went away stays, disabled, for
 /// clients that bind it before they hear it is gone.
 const RETIRED_GLOBAL_LINGER: Duration = Duration::from_secs(5);
@@ -753,7 +767,7 @@ impl State {
             (Some(surface), Some((focused, true))) if surface == focused => {}
             (Some(surface), _) => {
                 self.layer_focus = Some((surface, true));
-                self.wm_layer_focus(true, true);
+                self.wm_layer_focus(LayerFocus::Exclusive);
             }
             (None, Some((_, true))) => self.release_layer_focus(),
             (None, _) => {}
@@ -767,20 +781,37 @@ impl State {
             return;
         }
         self.layer_focus = Some((surface.clone(), false));
-        self.wm_layer_focus(true, false);
+        self.wm_layer_focus(LayerFocus::OnDemand);
         self.update_keyboard_focus();
     }
 
     pub fn release_layer_focus(&mut self) {
         if self.layer_focus.take().is_some() {
-            self.wm_layer_focus(false, false);
+            self.wm_layer_focus(LayerFocus::Released);
         }
         self.update_keyboard_focus();
     }
 
+    /// A click on the desktop takes the keyboard from an on-demand layer
+    /// surface, like a click on a window does. No window gets it back:
+    /// the desktop has the focus now.
+    pub fn release_layer_focus_to_desktop(&mut self) {
+        if matches!(self.layer_focus, Some((_, false))) {
+            self.layer_focus = None;
+            self.wm_layer_focus(LayerFocus::ReleasedToDesktop);
+            self.update_keyboard_focus();
+        }
+    }
+
     /// River's layer-shell seat events: focus_exclusive, focus_non_exclusive
     /// and focus_none.
-    fn wm_layer_focus(&mut self, focused: bool, exclusive: bool) {
+    ///
+    /// A layer surface with the keyboard, exclusive or on demand, takes the
+    /// focus from the window, so its title bar and its client stop showing
+    /// it as active. When the layer surface lets go, the focus goes back to
+    /// that window, unless a click on another window focused that one, or
+    /// one on the desktop took the keyboard from the layer surface.
+    fn wm_layer_focus(&mut self, change: LayerFocus) {
         let seat = {
             let context = self.context.borrow();
             context
@@ -792,17 +823,13 @@ impl State {
         };
         {
             let mut seat_ref = seat.borrow_mut();
-            if focused && exclusive {
-                seat_ref.focus_exclusive = true;
-                seat_ref.queue_action(binding::Action::ClearFocus);
-            } else if focused {
-                seat_ref.focus_exclusive = false;
-            } else {
-                let was_exclusive = seat_ref.focus_exclusive;
-                seat_ref.focus_exclusive = false;
-                if was_exclusive {
-                    seat_ref.queue_action(binding::Action::RestoreFocus);
+            seat_ref.focus_exclusive = change == LayerFocus::Exclusive;
+            match change {
+                LayerFocus::Exclusive | LayerFocus::OnDemand => {
+                    seat_ref.queue_action(binding::Action::ClearFocus);
                 }
+                LayerFocus::Released => seat_ref.queue_action(binding::Action::RestoreFocus),
+                LayerFocus::ReleasedToDesktop => {}
             }
         }
         self.schedule_wm();

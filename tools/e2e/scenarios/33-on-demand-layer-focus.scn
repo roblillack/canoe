@@ -1,0 +1,35 @@
+# A layer surface that takes the keyboard on demand (sticky notes, say)
+# takes the focus from the window when clicked: the window's title bar goes
+# inactive and its client hears it is no longer activated. A click on the
+# window gives the focus back, and so does the layer surface going away; a
+# click on the desktop takes the keyboard from the layer surface and gives
+# it to no window.
+spawn $WLTEST --app-id win --title win --decoration ssd --size 300x200 > $OUT/window.log
+wait-toplevel win 4000
+spawn $WLTEST --layer top --anchor bottom,right --size 300x100 --keyboard on-demand --color 303030 > $OUT/layer.log
+sleep 600
+shot 01-window-active
+move 1100 670 ; btn click left
+sleep 300
+key x
+shot 02-layer-focused
+move 150 160 ; btn click left
+sleep 300
+key y
+shot 03-window-focused-again
+move 1100 670 ; btn click left
+sleep 300
+move 640 400 ; btn click left
+sleep 300
+key w
+shot 04-desktop-focused
+move 150 160 ; btn click left
+sleep 300
+move 1100 670 ; btn click left
+sleep 300
+run pkill -f "wltest --layer top"
+sleep 400
+key z
+shot 05-layer-gone
+run grep -o "states=\[[^]]*\]\|keyboard enter\|keyboard leave\|key [wxyz] pressed" $OUT/window.log > $OUT/window-focus.txt
+run grep -o "keyboard enter\|keyboard leave\|key [wxyz] pressed" $OUT/layer.log > $OUT/layer-focus.txt

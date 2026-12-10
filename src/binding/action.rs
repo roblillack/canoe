@@ -98,6 +98,10 @@ pub enum Action {
 
     /// Hide (minimize) the focused window
     HideFocused,
+    /// Hide (minimize) every window of the focused window's application
+    HideFocusedApp,
+    /// Hide (minimize) the windows of every application but the focused one
+    HideOtherApps,
     /// Minimize all visible windows, or restore the ones this minimized
     ToggleShowDesktop,
     /// Unfullscreen/unmaximize if needed, otherwise hide (minimize) the focused window
@@ -373,7 +377,14 @@ pub fn default_xkb_bindings(
             Mode::Default,
             Keysym::h.raw(),
             main,
-            Action::HideFocused,
+            Action::HideFocusedApp,
+            super::BindingEvent::Pressed,
+        ),
+        (
+            Mode::Default,
+            Keysym::h.raw(),
+            super_alt,
+            Action::HideOtherApps,
             super::BindingEvent::Pressed,
         ),
         (

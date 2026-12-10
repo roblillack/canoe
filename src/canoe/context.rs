@@ -875,6 +875,16 @@ impl Context {
                     self.minimize_window(window_id, true);
                 }
             }
+            Action::HideFocusedApp => {
+                if let Some(window_id) = self.focused_window {
+                    self.minimize_app(window_id);
+                }
+            }
+            Action::HideOtherApps => {
+                if let Some(window_id) = self.focused_window {
+                    self.minimize_other_apps(window_id);
+                }
+            }
             Action::ToggleShowDesktop => {
                 self.toggle_show_desktop();
             }
@@ -885,10 +895,12 @@ impl Context {
                 let Some(window) = self.windows.get(&window_id) else {
                     return;
                 };
+                // A pinned maximized window has no other size to go back to:
+                // it is hidden right away.
                 let (is_fullscreen, is_maximized) = {
                     let w = window.borrow();
                     let fullscreen = !matches!(w.fullscreen, super::window::FullscreenState::None);
-                    (fullscreen, w.maximized)
+                    (fullscreen, w.maximized && !w.is_pinned_maximized())
                 };
                 if is_fullscreen {
                     if let Some(window) = self.windows.get(&window_id) {
@@ -914,7 +926,14 @@ impl Context {
                 }
             }
             Action::MaximizeFocused => {
-                if let Some(window_id) = self.focused_window {
+                // A fixed-size window offers no maximize button either: it
+                // can't take the size, and maximized it would be pinned.
+                let resizable = |id: &WindowId| {
+                    self.windows
+                        .get(id)
+                        .is_some_and(|w| !w.borrow().is_fixed_size())
+                };
+                if let Some(window_id) = self.focused_window.filter(resizable) {
                     self.maximize_window(window_id);
                 }
             }
@@ -1893,6 +1912,64 @@ impl Context {
         self.focus_next_visible_on(output);
     }
 
+    /// Minimize every shown window of `window_id`'s application on all
+    /// outputs, `window_id` last, so its icon is the one selected. A window
+    /// without an app ID is minimized alone.
+    fn minimize_app(&mut self, window_id: WindowId) {
+        if let Some(app_id) = self.app_id_of(window_id) {
+            let others = self.shown_windows_least_recent_first(|id, w| {
+                id != window_id && w.app_id.as_deref() == Some(app_id.as_str())
+            });
+            for id in others {
+                self.minimize_window(id, false);
+            }
+        }
+        self.minimize_window(window_id, true);
+    }
+
+    /// Minimize every shown window on all outputs that isn't of
+    /// `window_id`'s application, which keeps the focus. Only `window_id`
+    /// itself stays when it has no app ID.
+    fn minimize_other_apps(&mut self, window_id: WindowId) {
+        let app_id = self.app_id_of(window_id);
+        let others = self.shown_windows_least_recent_first(|id, w| {
+            id != window_id && (app_id.is_none() || w.app_id != app_id)
+        });
+        for id in others {
+            self.minimize_window(id, false);
+        }
+    }
+
+    fn app_id_of(&self, window_id: WindowId) -> Option<String> {
+        self.windows
+            .get(&window_id)
+            .and_then(|w| w.borrow().app_id.clone())
+            .filter(|app_id| !app_id.is_empty())
+    }
+
+    /// The shown windows `filter` accepts, least recently focused first, so
+    /// minimizing them in this order lines their icons up the way minimizing
+    /// them one by one would.
+    fn shown_windows_least_recent_first(
+        &self,
+        filter: impl Fn(WindowId, &Window) -> bool,
+    ) -> Vec<WindowId> {
+        let mut windows: Vec<WindowId> = self
+            .windows
+            .iter()
+            .filter(|&(&id, w)| {
+                let w = w.borrow();
+                !w.hidden && filter(id, &w)
+            })
+            .map(|(&id, _)| id)
+            .collect();
+        windows.sort_by_key(|id| {
+            let recency = self.focus_stack.iter().position(|f| f == id);
+            (std::cmp::Reverse(recency.unwrap_or(usize::MAX)), *id)
+        });
+        windows
+    }
+
     /// End an icon selection made by minimizing with a key binding, now that
     /// the main modifier is released, and focus the most recently focused
     /// window shown on the icon's output.
@@ -2206,6 +2283,14 @@ impl Context {
 
     fn smart_snap_half(&mut self, window_id: WindowId, side: crate::binding::action::SnapSide) {
         use super::window::{FullscreenState, SnapState};
+
+        if self
+            .windows
+            .get(&window_id)
+            .is_some_and(|w| w.borrow().is_pinned_maximized())
+        {
+            return;
+        }
 
         self.update_window_output_from_position(window_id);
 
@@ -4826,6 +4911,82 @@ mod tests {
         assert!(!ctx.icon_focus_until_release);
     }
 
+    fn add_app_window(ctx: &mut Context, id: WindowId, output_id: OutputId, app_id: &str) {
+        add_stacked_window(ctx, id, output_id, false);
+        ctx.windows[&id].borrow_mut().app_id = Some(app_id.to_string());
+    }
+
+    #[test]
+    fn hiding_the_app_minimizes_its_windows_on_all_outputs() {
+        let mut ctx = context_with_output_ids(&[1, 2]);
+        add_app_window(&mut ctx, 10, 1, "foot");
+        add_app_window(&mut ctx, 11, 1, "firefox");
+        add_app_window(&mut ctx, 12, 2, "foot");
+        add_app_window(&mut ctx, 13, 1, "foot");
+        ctx.focus(12);
+        ctx.focus(10);
+
+        ctx.execute_action(Action::HideFocusedApp, 1);
+
+        assert!(hidden(&ctx, 10) && hidden(&ctx, 12) && hidden(&ctx, 13));
+        assert!(!hidden(&ctx, 11));
+        assert_eq!(ctx.focused_window, Some(11));
+        // The focused window was minimized last, after the less recently
+        // focused ones.
+        let seq = |id| ctx.windows[&id].borrow().minimize_seq;
+        assert!(seq(13) < seq(12) && seq(12) < seq(10));
+    }
+
+    #[test]
+    fn hiding_an_app_without_an_app_id_minimizes_only_its_window() {
+        let mut ctx = context_with_output_ids(&[1]);
+        add_stacked_window(&mut ctx, 10, 1, false);
+        add_stacked_window(&mut ctx, 11, 1, false);
+        ctx.focus(10);
+
+        ctx.execute_action(Action::HideFocusedApp, 1);
+
+        assert!(hidden(&ctx, 10));
+        assert!(!hidden(&ctx, 11));
+        assert_eq!(ctx.focused_window, Some(11));
+    }
+
+    #[test]
+    fn hiding_other_apps_keeps_the_focused_apps_windows() {
+        let mut ctx = context_with_output_ids(&[1, 2]);
+        add_app_window(&mut ctx, 10, 1, "foot");
+        add_app_window(&mut ctx, 11, 1, "firefox");
+        add_app_window(&mut ctx, 12, 2, "foot");
+        add_app_window(&mut ctx, 13, 2, "gimp");
+        add_stacked_window(&mut ctx, 14, 1, false);
+        ctx.focus(13);
+        ctx.focus(11);
+        ctx.focus(10);
+
+        ctx.execute_action(Action::HideOtherApps, 1);
+
+        assert!(!hidden(&ctx, 10) && !hidden(&ctx, 12));
+        assert!(hidden(&ctx, 11) && hidden(&ctx, 13) && hidden(&ctx, 14));
+        assert_eq!(ctx.focused_window, Some(10));
+        let seq = |id| ctx.windows[&id].borrow().minimize_seq;
+        assert!(seq(14) < seq(13) && seq(13) < seq(11));
+    }
+
+    #[test]
+    fn hiding_other_apps_without_an_app_id_keeps_only_the_focused_window() {
+        let mut ctx = context_with_output_ids(&[1]);
+        add_stacked_window(&mut ctx, 10, 1, false);
+        add_stacked_window(&mut ctx, 11, 1, false);
+        add_app_window(&mut ctx, 12, 1, "foot");
+        ctx.focus(10);
+
+        ctx.execute_action(Action::HideOtherApps, 1);
+
+        assert!(!hidden(&ctx, 10));
+        assert!(hidden(&ctx, 11) && hidden(&ctx, 12));
+        assert_eq!(ctx.focused_window, Some(10));
+    }
+
     #[test]
     fn focusing_a_window_leaves_the_icon_selection() {
         let mut ctx = context_with_output_ids(&[1]);
@@ -4947,6 +5108,109 @@ mod tests {
         ctx.windows.insert(id, Rc::new(RefCell::new(window)));
         ctx.current_output = Some(output_id);
         ctx.maximize_window(id);
+    }
+
+    /// A window that maximized itself and then pinned its size to that,
+    /// like Saudade's overlay, focused.
+    fn add_pinned_maximized(ctx: &mut Context, id: WindowId, output_id: OutputId) {
+        add_window(ctx, id, output_id, (2000, 100, 800, 600));
+        ctx.current_output = Some(output_id);
+        ctx.maximize_window(id);
+        {
+            let mut w = ctx.windows[&id].borrow_mut();
+            let (width, height) = (w.width, w.height);
+            (w.min_width, w.max_width) = (width, width);
+            (w.min_height, w.max_height) = (height, height);
+        }
+        ctx.focused_window = Some(id);
+    }
+
+    fn rect_of(ctx: &Context, id: WindowId) -> (bool, i32, i32, i32, i32) {
+        let w = ctx.windows[&id].borrow();
+        (w.maximized, w.x, w.y, w.width, w.height)
+    }
+
+    #[test]
+    fn a_pinned_maximized_window_does_not_snap() {
+        let mut ctx = context_with_outputs(&[(1, 1920, 0, 1920, 1080)]);
+        add_pinned_maximized(&mut ctx, 10, 1);
+        let before = rect_of(&ctx, 10);
+
+        for side in [
+            crate::binding::action::SnapSide::Left,
+            crate::binding::action::SnapSide::Right,
+        ] {
+            ctx.execute_action(Action::SmartSnapHalf { side }, 1);
+            assert_eq!(rect_of(&ctx, 10), before);
+        }
+        assert_eq!(
+            ctx.windows[&10].borrow().snap_state,
+            Some(super::super::window::SnapState::Maximized)
+        );
+    }
+
+    #[test]
+    fn a_pinned_maximized_window_stays_put_when_dragged() {
+        let mut ctx = context_with_outputs(&[(1, 1920, 0, 1920, 1080)]);
+        add_pinned_maximized(&mut ctx, 10, 1);
+        let before = rect_of(&ctx, 10);
+
+        let mut w = ctx.windows[&10].borrow_mut();
+        w.start_move(
+            std::rc::Weak::new(),
+            crate::canoe::window::RestoreAnchor::Pointer,
+        );
+        assert_eq!(w.take_move_restore(), None);
+        w.apply_op_delta(300, 200);
+        drop(w);
+        assert_eq!(rect_of(&ctx, 10), before);
+    }
+
+    #[test]
+    fn hiding_a_pinned_maximized_window_minimizes_it() {
+        let mut ctx = context_with_outputs(&[(1, 1920, 0, 1920, 1080)]);
+        add_pinned_maximized(&mut ctx, 10, 1);
+
+        ctx.execute_action(Action::SmartHideFocused, 1);
+        let w = ctx.windows[&10].borrow();
+        assert!(w.hidden);
+        assert!(w.maximized);
+    }
+
+    #[test]
+    fn a_fixed_size_window_is_not_maximized_by_key() {
+        let mut ctx = context_with_outputs(&[(1, 1920, 0, 1920, 1080)]);
+        add_window(&mut ctx, 10, 1, (2000, 100, 400, 300));
+        {
+            let mut w = ctx.windows[&10].borrow_mut();
+            (w.min_width, w.max_width, w.min_height, w.max_height) = (400, 400, 300, 300);
+        }
+        ctx.focused_window = Some(10);
+
+        ctx.execute_action(Action::MaximizeFocused, 1);
+        assert_eq!(rect_of(&ctx, 10), (false, 2000, 100, 400, 300));
+    }
+
+    #[test]
+    fn a_maximized_window_that_is_not_pinned_still_restores() {
+        let mut ctx = context_with_outputs(&[(1, 1920, 0, 1920, 1080)]);
+        add_window(&mut ctx, 10, 1, (2000, 100, 800, 600));
+        ctx.current_output = Some(1);
+        ctx.maximize_window(10);
+        ctx.focused_window = Some(10);
+
+        ctx.execute_action(
+            Action::SmartSnapHalf {
+                side: crate::binding::action::SnapSide::Left,
+            },
+            1,
+        );
+        assert!(!ctx.windows[&10].borrow().maximized);
+        ctx.maximize_window(10);
+        ctx.execute_action(Action::SmartHideFocused, 1);
+        let w = ctx.windows[&10].borrow();
+        assert!(!w.maximized);
+        assert!(!w.hidden);
     }
 
     #[test]

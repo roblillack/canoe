@@ -648,6 +648,9 @@ impl State {
             }
             match hit {
                 Hit::Canoe { target, window, .. } if !pointer.is_grabbed() => {
+                    if matches!(target, PointerTarget::Desktop(_)) {
+                        self.release_layer_focus_to_desktop();
+                    }
                     self.canoe_grab = Some((target, window));
                     self.canoe_pointer_button(button, true);
                     return;
@@ -764,7 +767,16 @@ impl State {
         let output_loc = output_geo.loc.to_f64();
 
         if self.lock_state != LockState::Unlocked {
-            return match managed.lock_surface.as_ref() {
+            // A lock surface gets the pointer once it shows something, see
+            // `lock_surface_committed`.
+            let lock = managed.lock_surface.as_ref().filter(|lock| {
+                smithay::backend::renderer::utils::with_renderer_surface_state(
+                    lock.wl_surface(),
+                    |state| state.buffer().is_some(),
+                )
+                .unwrap_or(false)
+            });
+            return match lock {
                 Some(lock) => Hit::Client {
                     surface: lock.wl_surface().clone(),
                     origin: output_loc,

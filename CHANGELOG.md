@@ -15,6 +15,8 @@ While pre-1.0, the minor version is bumped for breaking changes.
 - `linux-drm-syncobj-v1` (explicit sync) on the `udev` backend, where the GPU
   supports it. `explicit_sync = false` in the new `[render]` table turns it
   off. (#118)
+- Super+Alt+H minimizes the windows of every application but the focused
+  one. (#131)
 - A system-wide configuration in `/etc/xdg/canoe/canoe.toml`, or under
   another directory of `XDG_CONFIG_DIRS`. Canoe reads it for users without a
   configuration of their own.
@@ -24,6 +26,8 @@ While pre-1.0, the minor version is bumped for breaking changes.
 
 ### Changed
 
+- Super+H minimizes every window of the focused window's application, not
+  only the focused window. Super+M still minimizes just the one. (#131)
 - Canoe reads its configuration from `$XDG_CONFIG_HOME/canoe/canoe.toml`.
   Without `XDG_CONFIG_HOME` that is still `~/.config/canoe/canoe.toml`.
 
@@ -34,7 +38,13 @@ While pre-1.0, the minor version is bumped for breaking changes.
   using explicit sync. (#118)
 - The screen locker gets the pointer as soon as the screen locks, so it can
   hide the cursor, instead of the cursor of the window underneath staying on
-  the lock screen until the pointer moves. (#117)
+  the lock screen until the pointer moves. (#117, #130)
+- Windows no longer look active after a click gives a layer surface, like a
+  dock or sticky notes, the keyboard. A click on the desktop takes it back.
+  (#125)
+- Maximized windows are no longer moved where they shouldn't be: one that
+  maximizes itself while being dragged stays in place, and one of a fixed
+  size can't be snapped or dragged away. (#126)
 
 ## [0.7.0] - 2026-12-04
 
