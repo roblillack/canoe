@@ -123,7 +123,8 @@ Open the application launcher (\f[B]launcher_cmd\f[R], default
 \f[B]fuzzel\f[R]).
 .TP
 \f[B]Super+L\f[R]
-Lock the screen (\f[B]lock_cmd\f[R], default \f[B]swaylock\f[R]).
+Lock the screen (\f[B]lock_cmd\f[R], default \f[B]swaylock\f[R]; empty
+for no locker).
 .TP
 \f[B]Super+W\f[R]
 Close the focused window.
@@ -336,6 +337,17 @@ A program holding off idling through idle\-inhibit keeps the session
 busy.
 0 never reports the session as idle.
 Default: 300.
+.TP
+\f[B]lock_delay\f[R] = \f[I]seconds\f[R]
+Seconds after the session went idle until Canoe runs \f[B]lock_cmd\f[R],
+unless there was input meanwhile.
+The screens fade to black over its first second and stay black until the
+lock.
+Canoe also locks on \f[B]loginctl lock\-session\f[R] and before the
+system sleeps, holding off sleep until every monitor shows the lock (4
+seconds at most), and sets the session\(cqs LockedHint while it is
+locked.
+Default: 1.
 .TP
 \f[B]emulate_sway\f[R] = true | false
 Answer sway\(cqs IPC on the socket \f[B]SWAYSOCK\f[R] names (set for

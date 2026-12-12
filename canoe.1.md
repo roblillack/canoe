@@ -118,7 +118,8 @@ CONFIGURATION) overrides a shortcut.
 : Open the application launcher (**launcher_cmd**, default **fuzzel**).
 
 **Super+L**
-: Lock the screen (**lock_cmd**, default **swaylock**).
+: Lock the screen (**lock_cmd**, default **swaylock**; empty for no
+  locker).
 
 **Super+W**
 : Close the focused window.
@@ -307,6 +308,14 @@ setting with its default comes with Canoe as *contrib/canoe.toml*.
   session is idle (its IdleHint), which logind's IdleAction acts on. A program
   holding off idling through idle-inhibit keeps the session busy. 0 never
   reports the session as idle. Default: 300.
+
+**lock_delay** = *seconds*
+: Seconds after the session went idle until Canoe runs **lock_cmd**, unless
+  there was input meanwhile. The screens fade to black over its first 3
+  seconds (all of it, if shorter) and stay black until the lock. Canoe also
+  locks on **loginctl lock-session** and before the system sleeps, holding
+  off sleep until every monitor shows the lock (4 seconds at most), and sets
+  the session's LockedHint while it is locked. Default: 3.
 
 **emulate_sway** = true | false
 : Answer sway's IPC on the socket **SWAYSOCK** names (set for programs Canoe

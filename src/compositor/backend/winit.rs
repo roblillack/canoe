@@ -156,6 +156,8 @@ fn render(state: &mut State) {
         if !displayed {
             return;
         }
+        state.frame_queued(&output);
+        state.frame_shown(&output);
         state.post_render(&output);
         state.capture_damage(&output, &frame_damage);
     }

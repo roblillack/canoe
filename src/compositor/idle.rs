@@ -9,7 +9,8 @@
 //! - The session's own idle state: idle once `idle_after` seconds pass
 //!   without input while nothing inhibits idling, busy again on the next
 //!   input or inhibitor. logind hears of it as the session's `IdleHint`
-//!   (see [`super::logind`]), which its `IdleAction` acts on.
+//!   (see [`super::logind`]), which its `IdleAction` acts on, and the
+//!   screen locks `lock_delay` seconds later (see [`super::lock`]).
 
 use std::time::{Duration, Instant};
 
@@ -178,6 +179,7 @@ impl State {
     fn session_idle_changed(&mut self) {
         let idle = self.idle.is_idle();
         self.logind_idle(idle);
+        self.lock_on_idle(idle);
     }
 
     /// The program holding off idling through `surface` stopped, or exited.

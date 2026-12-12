@@ -268,6 +268,8 @@ pub struct Config {
     pub startup_cmds: Vec<Vec<String>>,
     pub launcher_cmd: Vec<String>,
     pub terminal_cmd: Vec<String>,
+    /// The screen locker. Empty when the file sets it empty: no locker, so
+    /// Super+L, `loginctl lock-session` and sleep don't lock.
     pub lock_cmd: Vec<String>,
     /// Export WAYLAND_DISPLAY, XDG_CURRENT_DESKTOP and, if set, the XCursor
     /// theme to systemd/D-Bus activated services (e.g. the screencast portal)
@@ -293,6 +295,9 @@ pub struct Config {
     /// Seconds without input after which the session is idle, as logind
     /// is told; 0 never.
     pub idle_after: u64,
+    /// Seconds after the session went idle until the screen locks, unless
+    /// there is input meanwhile.
+    pub lock_delay: u64,
     pub main_modifier: MainModifier,
     /// Which windows the window lists show.
     pub window_list_scope: WindowListScope,
@@ -464,6 +469,7 @@ impl Default for Config {
             emulate_kwin: false,
             remember_outputs: true,
             idle_after: 300,
+            lock_delay: 3,
             main_modifier: MainModifier::default(),
             window_list_scope: WindowListScope::default(),
 
@@ -662,6 +668,7 @@ struct FileConfig {
     emulate_kwin: Option<bool>,
     remember_outputs: Option<bool>,
     idle_after: Option<u64>,
+    lock_delay: Option<u64>,
     launcher_cmd: Option<StringOrVec>,
     terminal_cmd: Option<StringOrVec>,
     lock_cmd: Option<StringOrVec>,
@@ -1275,6 +1282,9 @@ impl Config {
         if let Some(seconds) = file.idle_after {
             self.idle_after = seconds;
         }
+        if let Some(seconds) = file.lock_delay {
+            self.lock_delay = seconds;
+        }
         if let Some(launcher_cmd) = string_or_vec(file.launcher_cmd) {
             let launcher_cmd = clean_cmd_args(launcher_cmd);
             if !launcher_cmd.is_empty() {
@@ -1287,11 +1297,9 @@ impl Config {
                 self.terminal_cmd = terminal_cmd;
             }
         }
+        // Unlike the other commands, an empty locker means none at all.
         if let Some(lock_cmd) = string_or_vec(file.lock_cmd) {
-            let lock_cmd = clean_cmd_args(lock_cmd);
-            if !lock_cmd.is_empty() {
-                self.lock_cmd = lock_cmd;
-            }
+            self.lock_cmd = clean_cmd_args(lock_cmd);
         }
         if let Some(startup_cmds) = file.startup_cmds {
             self.startup_cmds = startup_cmds_from_file(startup_cmds);
@@ -1535,6 +1543,29 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_lock_cmd_means_no_locker() {
+        for empty in ["lock_cmd = []", "lock_cmd = \"\"", "lock_cmd = [\" \"]"] {
+            let file_config = toml::from_str::<FileConfig>(empty).expect("parse config");
+            let mut config = Config::default();
+            config.apply(file_config);
+            assert!(config.lock_cmd.is_empty(), "{empty}");
+        }
+        let unset = toml::from_str::<FileConfig>("").expect("parse config");
+        let mut config = Config::default();
+        config.apply(unset);
+        assert_eq!(config.lock_cmd, ["swaylock"]);
+    }
+
+    #[test]
+    fn idle_after_is_read_in_seconds() {
+        let file_config = toml::from_str::<FileConfig>("idle_after = 0").expect("parse config");
+        let mut config = Config::default();
+        config.apply(file_config);
+        assert_eq!(config.idle_after, 0);
+        assert_eq!(Config::default().idle_after, 300);
+    }
+
+    #[test]
     fn test_sample_config_shows_defaults() {
         let contents = uncomment_settings(SAMPLE_CONFIG);
         let file_config: FileConfig = toml::from_str(&contents).expect("uncommented sample parses");
@@ -1555,6 +1586,7 @@ mod tests {
         assert_eq!(config.emulate_kwin, defaults.emulate_kwin);
         assert_eq!(config.remember_outputs, defaults.remember_outputs);
         assert_eq!(config.idle_after, defaults.idle_after);
+        assert_eq!(config.lock_delay, defaults.lock_delay);
         assert_eq!(
             (config.keyboard.repeat_rate, config.keyboard.repeat_delay),
             (

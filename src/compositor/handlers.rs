@@ -927,6 +927,8 @@ impl SessionLockHandler for State {
         self.session_lock = Some(confirmation.ext_session_lock().clone());
         self.lock_state = LockState::Locking;
         self.locker = Some(confirmation);
+        // The lock covers the screens now, rather than the fade before it.
+        self.idle_fade = None;
         self.session_locked_changed(true);
         self.check_lock_complete();
         // Don't keep the locker waiting on outputs that never show it.
@@ -939,6 +941,7 @@ impl SessionLockHandler for State {
                     if let Some(locker) = state.locker.take() {
                         locker.lock();
                         state.lock_state = LockState::Locked;
+                        state.logind_locked(true);
                     }
                     smithay::reexports::calloop::timer::TimeoutAction::Drop
                 },
@@ -948,6 +951,7 @@ impl SessionLockHandler for State {
 
     fn unlock(&mut self) {
         self.lock_state = LockState::Unlocked;
+        self.logind_locked(false);
         self.locker = None;
         self.session_lock = None;
         for output in &mut self.outputs {
@@ -991,6 +995,33 @@ impl SessionLockHandler for State {
 }
 
 impl State {
+    /// A frame for `output` is on its way to the screen.
+    pub fn frame_queued(&mut self, output: &Output) {
+        let locked = self.lock_state != LockState::Unlocked;
+        if let Some(managed) = self.outputs.iter_mut().find(|o| &o.output == output) {
+            managed.lock_queued = locked;
+        }
+    }
+
+    /// The frame last queued for `output` is on the screen.
+    pub fn frame_shown(&mut self, output: &Output) {
+        if let Some(managed) = self.outputs.iter_mut().find(|o| &o.output == output) {
+            managed.lock_shown = managed.lock_queued;
+        }
+        self.lock_maybe_shown();
+    }
+
+    /// Whether the session is locked and every output that is drawn shows
+    /// a frame drawn since, so nothing from behind the lock is on screen.
+    pub fn lock_on_screen(&self) -> bool {
+        self.lock_state == LockState::Locked
+            && self
+                .outputs
+                .iter()
+                .filter(|o| o.displayed())
+                .all(|o| o.lock_shown)
+    }
+
     fn check_lock_complete(&mut self) {
         if self.lock_state != LockState::Locking {
             return;
@@ -1001,6 +1032,7 @@ impl State {
                 locker.lock();
             }
             self.lock_state = LockState::Locked;
+            self.logind_locked(true);
         }
     }
 }

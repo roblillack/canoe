@@ -18,6 +18,7 @@ pub mod icon_tooltip;
 pub mod idle;
 pub mod input;
 pub mod kwin_screenshot;
+pub mod lock;
 pub mod logind;
 pub mod memory;
 pub mod output_profiles;
@@ -286,6 +287,11 @@ pub struct ManagedOutput {
     pub powered: bool,
     pub redraw_needed: bool,
     pub frame_pending: bool,
+    /// The frame last queued was drawn while the session was locked.
+    pub lock_queued: bool,
+    /// The frame on screen was drawn while the session was locked, so it
+    /// shows nothing from behind the lock.
+    pub lock_shown: bool,
 }
 
 impl ManagedOutput {
@@ -491,6 +497,21 @@ pub struct State {
     pub kwin_screenshot: Option<kwin_screenshot::KwinScreenshot>,
     /// The connection to logind, for a canoe on a seat's monitors.
     pub logind: Option<logind::Logind>,
+    /// Canoe shows the session on a seat's monitors, rather than in a
+    /// window or headless: it takes part in the login session, and locks
+    /// the screen when the session goes idle.
+    pub session_owner: bool,
+    /// Locks the screen `lock_delay` after the session went idle.
+    pub idle_lock_timer: Option<smithay::reexports::calloop::RegistrationToken>,
+    /// Runs `lock_cmd` again after the locker died with the session locked.
+    pub locker_restart: Option<smithay::reexports::calloop::RegistrationToken>,
+    /// When the locker was last started again that way.
+    pub locker_restarted: Option<Instant>,
+    /// The screens fading to black before the session locks on idling.
+    pub idle_fade: Option<lock::IdleFade>,
+    /// What the fade draws, per output.
+    pub fade_buffers:
+        HashMap<OutputKey, smithay::backend::renderer::element::solid::SolidColorBuffer>,
     /// sway's IPC socket, while emulated (`emulate_sway`).
     pub sway_ipc: Option<sway_ipc::SwayIpc>,
     /// Looks after `ipc_server`'s connections while there are any.
@@ -517,11 +538,18 @@ pub struct State {
 #[derive(Default)]
 pub struct ClientState {
     pub compositor_state: CompositorClientState,
+    /// Tells the event loop the client went away, see
+    /// [`State::locker_maybe_gone`].
+    pub gone: Option<smithay::reexports::calloop::channel::Sender<()>>,
 }
 
 impl ClientData for ClientState {
     fn initialized(&self, _client_id: ClientId) {}
-    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
+    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {
+        if let Some(gone) = &self.gone {
+            let _ = gone.send(());
+        }
+    }
 }
 
 impl State {
@@ -612,11 +640,16 @@ impl State {
         // Listen for clients.
         let source = ListeningSocketSource::new_auto()?;
         let socket_name = source.socket_name().to_os_string();
-        loop_handle.insert_source(source, |stream, _, state: &mut State| {
-            if let Err(err) = state
-                .display_handle
-                .insert_client(stream, Arc::new(ClientState::default()))
-            {
+        let (client_gone, clients_gone) = smithay::reexports::calloop::channel::channel();
+        loop_handle.insert_source(clients_gone, |_, _, state: &mut State| {
+            state.locker_maybe_gone();
+        })?;
+        loop_handle.insert_source(source, move |stream, _, state: &mut State| {
+            let client = ClientState {
+                gone: Some(client_gone.clone()),
+                ..ClientState::default()
+            };
+            if let Err(err) = state.display_handle.insert_client(stream, Arc::new(client)) {
                 eprintln!("canoe: failed to add client: {err}");
             }
         })?;
@@ -721,6 +754,12 @@ impl State {
             ipc_server: None,
             kwin_screenshot: None,
             logind: None,
+            session_owner: false,
+            idle_lock_timer: None,
+            locker_restart: None,
+            locker_restarted: None,
+            idle_fade: None,
+            fade_buffers: HashMap::new(),
             sway_ipc: None,
             ipc_timer: None,
             trim_timer: None,
@@ -810,6 +849,7 @@ impl State {
     /// rendering `output`.
     pub fn post_render(&mut self, output: &Output) {
         self.advance_warps();
+        self.advance_idle_fade();
         let time = self.start_time.elapsed();
         for window in &self.windows {
             if window.hidden {
