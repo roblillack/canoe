@@ -28,6 +28,9 @@ use wayland_client::protocol::{
     wl_surface::WlSurface,
 };
 use wayland_client::{delegate_noop, Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum};
+use wayland_protocols::wp::idle_inhibit::zv1::client::{
+    zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1, zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1,
+};
 use wayland_protocols::xdg::decoration::zv1::client::{
     zxdg_decoration_manager_v1::ZxdgDecorationManagerV1,
     zxdg_toplevel_decoration_v1::{self, ZxdgToplevelDecorationV1},
@@ -96,6 +99,8 @@ Toplevel (default):
                          unset (create the object, never call set_mode)
   --request fullscreen|maximize   request a state after the first configure
   --request-delay MS     delay before that request (default 0)
+  --idle-inhibit MS      hold off idling (idle-inhibit) from MS after the
+                         first configure, until exiting
 
 Parent / dialog:
   --parent-app-id A, --parent-title T, --parent-size WxH, --parent-color C
@@ -188,6 +193,8 @@ struct Options {
     export: Option<String>,
     import_parent: Option<String>,
     import_delay: Option<u64>,
+    /// When to start holding off idling, after the first configure.
+    idle_inhibit: Option<u64>,
     /// Icons to set, each with its delay after the first configure (`None`:
     /// before the first commit).
     icons: Vec<(IconSpec, Option<u64>)>,
@@ -281,6 +288,7 @@ fn parse_args() -> Result<Options> {
         export: None,
         import_parent: None,
         import_delay: None,
+        idle_inhibit: None,
         icons: Vec::new(),
         retitles: Vec::new(),
         iconlet: false,
@@ -356,6 +364,7 @@ fn parse_args() -> Result<Options> {
             "--icon-surface",
             "--icon-tooltip",
             "--icon-menu",
+            "--idle-inhibit",
         ];
         if !VALUED.contains(&flag.as_str()) {
             return Err(format!("unknown option {flag:?} (see --help)"));
@@ -464,6 +473,9 @@ fn parse_args() -> Result<Options> {
             }
             "--icon-tooltip" => o.icon_tooltip = Some(val.replace("\\n", "\n")),
             "--icon-menu" => o.icon_menu = Some(val.clone()),
+            "--idle-inhibit" => {
+                o.idle_inhibit = Some(val.parse().map_err(|_| format!("bad delay {val:?}"))?)
+            }
             "--retitle" => {
                 let (title, ms) = val
                     .rsplit_once('@')
@@ -1204,6 +1216,8 @@ delegate_noop!(State: ZxdgExporterV2);
 delegate_noop!(State: ZxdgImporterV2);
 delegate_noop!(State: ignore XdgToplevelIconManagerV1);
 delegate_noop!(State: XdgToplevelIconV1);
+delegate_noop!(State: ZwpIdleInhibitManagerV1);
+delegate_noop!(State: ZwpIdleInhibitorV1);
 delegate_noop!(State: XxIconletManagerV1);
 delegate_noop!(State: XxIconMenuV1);
 
@@ -1676,6 +1690,7 @@ fn run(opts: Options) -> Result<()> {
 
     let mut request = opts.request.clone();
     let mut main_configured_at = None;
+    let mut idle_inhibit = opts.idle_inhibit;
     loop {
         if main_configured_at.is_none() && app.state.windows[main_idx].configured {
             main_configured_at = Some(Instant::now());
@@ -1738,6 +1753,21 @@ fn run(opts: Options) -> Result<()> {
                     imported.set_parent_of(&w.surface);
                 }
                 late_parent = None;
+                continue;
+            }
+            timeout = Some(timeout.map_or(due - now, |t| t.min(due - now)));
+        }
+        if let (Some(ms), Some(t0)) = (idle_inhibit, main_configured_at) {
+            let due = t0 + Duration::from_millis(ms);
+            let now = Instant::now();
+            if now >= due {
+                let manager: ZwpIdleInhibitManagerV1 = bind(&app.globals, &app.qh, 1..=1)?;
+                let w = &app.state.windows[main_idx];
+                // Dropping the proxy leaves the inhibitor be, until exiting.
+                manager.create_inhibitor(&w.surface, &app.qh, ());
+                app.state
+                    .say(Some(main_idx), format_args!("idle inhibited"));
+                idle_inhibit = None;
                 continue;
             }
             timeout = Some(timeout.map_or(due - now, |t| t.min(due - now)));

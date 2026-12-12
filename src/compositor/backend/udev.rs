@@ -358,42 +358,9 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
                 }
                 if let Backend::Udev(ref mut data) = state.backend {
                     data.active = true;
-                    if let Err(err) = data.manager.activate(false) {
-                        eprintln!("canoe: failed to resume DRM: {err}");
-                    }
-                    // Whoever had the display meanwhile may have changed what
-                    // the CRTCs show, and frames in flight when canoe lost it
-                    // never complete: start over.
-                    for surface in data.surfaces.values_mut() {
-                        if surface.lit {
-                            surface.restart(true);
-                        } else {
-                            surface.blank(true);
-                        }
-                    }
-                    // Or changed their gamma.
-                    for (crtc, surface) in &data.surfaces {
-                        let device = data.manager.device();
-                        if let Some(size) = crtc_gamma_size(device, *crtc) {
-                            let ramps = surface.gamma.as_deref();
-                            if let Err(err) = apply_gamma(device, *crtc, size, ramps) {
-                                eprintln!(
-                                    "canoe: restoring the gamma of {} failed: {err}",
-                                    surface.output.name()
-                                );
-                            }
-                        }
-                    }
                 }
-                for output in &mut state.outputs {
-                    output.frame_pending = false;
-                }
-                state.queue_redraw_all();
-                // Monitors may have come and gone meanwhile.
-                if let Backend::Udev(ref mut data) = state.backend {
-                    data.probe_retries = PROBE_RETRIES;
-                }
-                scan_connectors(state);
+                reclaim_display(state);
+                state.display_activity("back on canoe's VT");
             }
         })?;
 
@@ -423,6 +390,53 @@ fn init_syncobj(state: &mut State, fd: &DrmDeviceFd) {
         fd.clone(),
         move |_| offered.load(Ordering::Relaxed),
     ));
+}
+
+/// Show canoe's frames on the monitors again, after another session had
+/// them or the system slept: start the outputs over, as whatever had the
+/// display meanwhile, or the sleep, may have changed what they show.
+pub fn reclaim_display(state: &mut State) {
+    let Backend::Udev(ref mut data) = state.backend else {
+        return;
+    };
+    if !data.active {
+        return;
+    }
+    if let Err(err) = data.manager.activate(false) {
+        eprintln!("canoe: failed to resume DRM: {err}");
+    }
+    // Whoever had the display meanwhile may have changed what
+    // the CRTCs show, and frames in flight when canoe lost it
+    // never complete: start over.
+    for surface in data.surfaces.values_mut() {
+        if surface.lit {
+            surface.restart(true);
+        } else {
+            surface.blank(true);
+        }
+    }
+    // Or changed their gamma.
+    for (crtc, surface) in &data.surfaces {
+        let device = data.manager.device();
+        if let Some(size) = crtc_gamma_size(device, *crtc) {
+            let ramps = surface.gamma.as_deref();
+            if let Err(err) = apply_gamma(device, *crtc, size, ramps) {
+                eprintln!(
+                    "canoe: restoring the gamma of {} failed: {err}",
+                    surface.output.name()
+                );
+            }
+        }
+    }
+    for output in &mut state.outputs {
+        output.frame_pending = false;
+    }
+    state.queue_redraw_all();
+    // Monitors may have come and gone meanwhile.
+    if let Backend::Udev(ref mut data) = state.backend {
+        data.probe_retries = PROBE_RETRIES;
+    }
+    scan_connectors(state);
 }
 
 /// The number of entries in each of a CRTC's gamma ramps, if it has any.
@@ -658,13 +672,6 @@ fn connector_name(info: &connector::Info) -> String {
 
 fn connector_connected(state: &mut State, info: connector::Info, crtc: crtc::Handle) {
     let name = connector_name(&info);
-    let mode_index = info
-        .modes()
-        .iter()
-        .position(|mode| mode.mode_type().contains(ModeTypeFlags::PREFERRED))
-        .unwrap_or(0);
-    let drm_mode = info.modes()[mode_index];
-    let (width_mm, height_mm) = info.size().unwrap_or((0, 0));
     let identity = match state.backend {
         Backend::Udev(ref data) => edid::read(data.manager.device(), info.handle()),
         _ => None,
@@ -673,6 +680,23 @@ fn connector_connected(state: &mut State, info: connector::Info, crtc: crtc::Han
         Some(id) => (id.make, id.model, id.serial),
         None => ("Unknown".into(), name.clone(), None),
     };
+    // The mode this monitor had before, e.g. before it was turned off
+    // and on again, which the kernel forgets.
+    let monitor = output_profiles::identity_of(&name, &make, &model, serial.as_deref());
+    let modes: Vec<Mode> = info.modes().iter().map(|mode| Mode::from(*mode)).collect();
+    let remembered = state.remembered_mode(&monitor, &modes).and_then(|mode| {
+        info.modes()
+            .iter()
+            .find(|m| Mode::from(**m) == mode)
+            .copied()
+    });
+    let preferred = info
+        .modes()
+        .iter()
+        .position(|mode| mode.mode_type().contains(ModeTypeFlags::PREFERRED))
+        .map_or(info.modes()[0], |index| info.modes()[index]);
+    let drm_mode = remembered.unwrap_or(preferred);
+    let (width_mm, height_mm) = info.size().unwrap_or((0, 0));
     let output = Output::new(
         name.clone(),
         PhysicalProperties {
@@ -689,8 +713,8 @@ fn connector_connected(state: &mut State, info: connector::Info, crtc: crtc::Han
     for mode in info.modes() {
         output.add_mode(Mode::from(*mode));
     }
+    output.set_preferred(Mode::from(preferred));
     let mode = Mode::from(drm_mode);
-    output.set_preferred(mode);
     // Right of the outputs there are.
     let x = state
         .active_outputs()
@@ -838,6 +862,7 @@ fn render(state: &mut State, crtc: crtc::Handle) {
         state.capture_damage(&output, &damage);
     }
     if queued {
+        state.frame_queued(&output);
         arm_watchdog(state);
     }
     if !queued {
@@ -880,6 +905,7 @@ fn frame_finished(state: &mut State, crtc: crtc::Handle) {
     if let Some(managed) = state.outputs.iter_mut().find(|o| o.output == output) {
         managed.frame_pending = false;
     }
+    state.frame_shown(&output);
     state.post_render(&output);
     super::Backend::schedule_redraws(state);
 }

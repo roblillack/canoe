@@ -171,6 +171,11 @@ Monitors are recognized by make, model and serial number, so a layout follows
 a monitor to another port. Two identical monitors without serial numbers are
 told apart by their ports.
 
+A monitor that goes away and comes back, e.g. turned off and on with its
+power button, which many monitors make look like unplugging, comes back in
+the mode it had, rather than its preferred one. Failing that, it gets its
+mode from the latest layout with it.
+
 On a laptop the lid counts too: the laptop's panel with an external monitor
 and the lid open is another combination than with the lid closed, and each
 has its own layout. Until the lid closed has a layout of its own, the one for
@@ -357,12 +362,15 @@ terminal_cmd = "alacritty"
 terminal_cmd = ["wezterm", "start"]
 ```
 
-The screen locker defaults to `swaylock`. Override it the same way:
+The screen locker defaults to `swaylock`. Override it the same way, or set it
+empty for no locker at all, so nothing locks the screen:
 
 ```toml
 lock_cmd = "swaylock"
 # Or with arguments:
 lock_cmd = ["swaylock", "-f", "-c", "000000"]
+# Or never lock:
+lock_cmd = []
 ```
 
 ### Startup commands
@@ -401,6 +409,46 @@ a shell. They start after `startup_cmds`, in the order given.
 When a program like `swaybg` draws your wallpaper, set `desktop_background =
 "transparent"`, as above; see [Desktop and wallpapers](#desktop-and-wallpapers)
 for why.
+
+### Idling and locking
+
+After `idle_after` seconds without input (300 by default), Canoe tells logind
+the session is idle, so `loginctl show-session` reports `IdleHint=yes`, and
+that it is busy again on the next input. While a program holds off idling, as
+video players do, the session stays busy. logind does nothing with the hint
+unless `IdleAction=` is set in logind.conf, e.g. `IdleAction=suspend` to
+suspend once every session has been idle for `IdleActionSec`. `idle_after = 0`
+never reports the session as idle.
+
+`lock_delay` seconds after the session went idle (3 by default), Canoe runs
+`lock_cmd`, unless there was input meanwhile. The screens fade to black over
+the first 3 seconds of that time (all of it, if shorter) and stay black until
+the lock; moving the mouse meanwhile keeps the screen from locking. It also
+locks on `loginctl lock-session`, and before the system sleeps: it holds off
+sleep until every monitor shows the lock, for 4 seconds at most, so waking up
+never shows the desktop. `loginctl show-session` reports `LockedHint=yes`
+while the screen is locked. Should the locker die, the screen stays locked and
+Canoe starts it again. With `lock_cmd = []`, nothing locks.
+
+`display_off_delay` seconds after the screen locked (300 by default), Canoe
+turns the monitors off; input on the lock screen starts the count over.
+Without a locker, the monitors turn off `display_off_delay` seconds after the
+session went idle. The next input turns them back on and goes nowhere itself,
+so the key pressed to wake them doesn't reach a window. logind's `idle`
+inhibitors (`systemd-inhibit --what=idle`) keep the monitors on;
+`display_off_delay = 0` never turns them off. Many monitors look unplugged
+while off: their windows wait for them to come back, rather than moving to
+another monitor, and a monitor comes back in the mode it had. Outputs a
+client like `wlopm` turned off stay off until it turns them on again.
+
+```toml
+idle_after = 600
+lock_delay = 5
+display_off_delay = 120
+```
+
+This needs no external tool like `swayidle`. A Canoe in a window or headless
+leaves idling and locking to the session it runs in.
 
 ### Environment variables
 

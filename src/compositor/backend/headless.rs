@@ -227,6 +227,10 @@ fn render_output(state: &mut State, output: &Output) {
     if let Some(managed) = state.outputs.iter_mut().find(|o| &o.output == output) {
         managed.redraw_needed = false;
     }
+    if damage.is_some() {
+        state.frame_queued(output);
+        state.frame_shown(output);
+    }
     state.post_render(output);
     if let Some(damage) = damage {
         state.capture_damage(output, &damage);

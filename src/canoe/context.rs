@@ -58,6 +58,8 @@ struct OutputOrphan {
     area: (i32, i32, i32, i32),
     /// Whether the window was fullscreen on the output
     fullscreen: bool,
+    /// Outputs from this ID on were added after the output went away.
+    gone_before: OutputId,
 }
 
 impl OutputName {
@@ -128,12 +130,20 @@ pub struct Context {
     /// inside a manage sequence, and recreating the binding objects also needs
     /// the Wayland queue handle that only the dispatch layer has.
     pending_rebind_xkb: bool,
+    /// Set by the lock binding: the compositor starts the locker (see
+    /// `State::start_locker`), which knows whether one has the session.
+    pending_lock: bool,
 
     // Runtime state
     pub running: bool,
     pub session_locked: bool,
-    /// The outputs at the time the session was locked. Monitors that go to
-    /// sleep or are woken while it is, come back to how they were.
+    /// The compositor turned the monitors off, or turned them on a moment
+    /// ago. Many monitors look unplugged while off, and take a few seconds
+    /// to come back: windows of outputs that went away wait for them.
+    monitors_may_return: bool,
+    /// The outputs at the time the session was locked, or the monitors
+    /// were turned off. Monitors that go to sleep or are woken meanwhile,
+    /// come back to how they were.
     locked_outputs: Option<LockedOutputs>,
     /// Set when the session is unlocked. The compositor drops keyboard focus
     /// on unlock, so the next manage sequence has to send it again.
@@ -181,7 +191,7 @@ pub struct Context {
     pending_output_orphans: Vec<OutputOrphan>,
     /// Windows fullscreen on a removed output (named) they are not anchored
     /// to. They wait while the session is locked, as orphans do.
-    pending_fullscreen_exits: Vec<(WindowId, OutputName)>,
+    pending_fullscreen_exits: Vec<(WindowId, OutputName, OutputId)>,
     /// The primary output was chosen or came back: new windows go there
     /// (see [`Self::focus_output`]). Waits while the session is locked.
     pub pending_primary_output: Option<OutputId>,
@@ -223,9 +233,11 @@ impl Context {
             skip_config,
             pending_reapply_rules: false,
             pending_rebind_xkb: false,
+            pending_lock: false,
 
             running: true,
             session_locked: false,
+            monitors_may_return: false,
             locked_outputs: None,
             pending_unlock_focus: false,
             startup_unminimize_done: false,
@@ -426,13 +438,17 @@ impl Context {
                         output_rect: dead_rect.unwrap_or(dead_area),
                         area: dead_area,
                         fullscreen: window.borrow().is_fullscreen_on(output_id),
+                        gone_before: self.next_output_id,
                     });
                     window.borrow_mut().output = None;
                 } else if window.borrow().is_fullscreen_on(output_id) {
                     // Fullscreen here at a client's request while anchored
                     // elsewhere: only the fullscreen state needs undoing.
-                    self.pending_fullscreen_exits
-                        .push((window_id, name.clone()));
+                    self.pending_fullscreen_exits.push((
+                        window_id,
+                        name.clone(),
+                        self.next_output_id,
+                    ));
                 }
             }
         }
@@ -562,6 +578,11 @@ impl Context {
     /// Take (and clear) the pending-XKB-rebind flag set by a config reload.
     pub fn take_pending_rebind_xkb(&mut self) -> bool {
         std::mem::take(&mut self.pending_rebind_xkb)
+    }
+
+    /// Take (and clear) the request to lock the screen from the lock binding.
+    pub fn take_pending_lock(&mut self) -> bool {
+        std::mem::take(&mut self.pending_lock)
     }
 
     /// Remove a seat from context
@@ -840,7 +861,7 @@ impl Context {
                 self.spawn(&self.config.terminal_cmd);
             }
             Action::SpawnLock => {
-                self.spawn(&self.config.lock_cmd);
+                self.pending_lock = true;
             }
             Action::FocusIter { direction } => {
                 self.focus_iter(direction);
@@ -1506,6 +1527,20 @@ impl Context {
     /// get back to when it is unlocked.
     pub fn handle_session_locked(&mut self) {
         self.session_locked = true;
+        self.remember_outputs_while_away();
+    }
+
+    /// Record whether monitors that went away may still come back (see
+    /// `monitors_may_return`), and if so the outputs there are, to get back
+    /// to once they did.
+    pub fn set_monitors_may_return(&mut self, may: bool) {
+        self.monitors_may_return = may;
+        if may {
+            self.remember_outputs_while_away();
+        }
+    }
+
+    fn remember_outputs_while_away(&mut self) {
         if self.locked_outputs.is_some() {
             return;
         }
@@ -1553,6 +1588,13 @@ impl Context {
         if primary_was_there {
             self.pending_primary_output = None;
         }
+    }
+
+    /// Whether the monitor `name` names is back: shown by an output added
+    /// since it went away, the first of which got `gone_before` as its ID.
+    /// An identical monitor that was there all along isn't it.
+    fn output_returned(&self, name: &OutputName, gone_before: OutputId) -> bool {
+        self.output_named(name).is_some_and(|id| id >= gone_before)
     }
 
     /// The output showing the monitor `name` names, preferably on the same
@@ -2522,26 +2564,47 @@ impl Context {
         }
         // Monitors go to sleep and wake up again behind the lock screen,
         // where nobody sees the windows anyway: those of outputs that went
-        // away wait for the unlock, and go back if their output did.
+        // away wait for the unlock, and go back if their output did. Many
+        // monitors look unplugged while asleep, and take a while to come
+        // back once woken: until then, their windows wait for them too.
         if !self.session_locked {
+            let waiting = self.monitors_may_return;
             let orphans = std::mem::take(&mut self.pending_output_orphans);
-            if !orphans.is_empty() {
-                for orphan in orphans {
-                    self.migrate_orphaned_window(orphan);
+            let mut moved = false;
+            for orphan in orphans {
+                if waiting && !self.output_returned(&orphan.output, orphan.gone_before) {
+                    self.pending_output_orphans.push(orphan);
+                    continue;
                 }
+                self.migrate_orphaned_window(orphan);
+                moved = true;
+            }
+            if moved {
                 self.mark_all_desktops_dirty(); // icons follow their window
             }
-            for (window_id, output) in std::mem::take(&mut self.pending_fullscreen_exits) {
+            for (window_id, output, gone_before) in
+                std::mem::take(&mut self.pending_fullscreen_exits)
+            {
+                if waiting && !self.output_returned(&output, gone_before) {
+                    self.pending_fullscreen_exits
+                        .push((window_id, output, gone_before));
+                    continue;
+                }
                 let returned = self.output_named(&output);
                 if !returned.is_some_and(|id| self.fullscreen_again(window_id, id, None)) {
                     self.restore_from_stale_fullscreen(window_id);
                 }
             }
-            if let Some(locked) = self.locked_outputs.take() {
-                self.restore_outputs_after_unlock(locked);
-            }
-            if std::mem::take(&mut self.pending_iconlet_move) {
-                self.move_iconlets_to_primary_output();
+            let settled = !waiting
+                || (self.pending_output_orphans.is_empty()
+                    && self.pending_fullscreen_exits.is_empty());
+            if settled {
+                if let Some(locked) = self.locked_outputs.take() {
+                    self.restore_outputs_after_unlock(locked);
+                }
+                if std::mem::take(&mut self.pending_iconlet_move) {
+                    self.move_iconlets_to_primary_output();
+                }
             }
         }
         self.fit_oversized_new_windows();

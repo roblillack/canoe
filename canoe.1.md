@@ -118,7 +118,8 @@ CONFIGURATION) overrides a shortcut.
 : Open the application launcher (**launcher_cmd**, default **fuzzel**).
 
 **Super+L**
-: Lock the screen (**lock_cmd**, default **swaylock**).
+: Lock the screen (**lock_cmd**, default **swaylock**; empty for no
+  locker).
 
 **Super+W**
 : Close the focused window.
@@ -224,7 +225,9 @@ monitors, and sets them up that way again when that combination comes back,
 e.g. when docking a laptop. Set them up once with any tool that speaks
 wlr-output-management, such as **wdisplays**(1) or **wlr-randr**(1). Monitors
 are recognized by make, model and serial number. On a laptop, whether the
-lid is closed counts as part of the combination.
+lid is closed counts as part of the combination. A monitor that goes away and
+comes back, e.g. turned off and on with its power button, comes back in the
+mode it had, or else its mode in the latest layout with it.
 
 Each combination can have a primary output: the one new windows open on when
 monitors come or go, and the one launchers and panels without an output of
@@ -301,6 +304,27 @@ setting with its default comes with Canoe as *contrib/canoe.toml*.
 **remember_outputs** = true | false
 : Remember and restore output layouts and the primary output (see MULTIPLE
   OUTPUTS). With false, new outputs are lined up left to right. Default: true.
+
+**idle_after** = *seconds*
+: Seconds without input after which Canoe tells **systemd-logind**(8) the
+  session is idle (its IdleHint), which logind's IdleAction acts on. A program
+  holding off idling through idle-inhibit keeps the session busy. 0 never
+  reports the session as idle. Default: 300.
+
+**lock_delay** = *seconds*
+: Seconds after the session went idle until Canoe runs **lock_cmd**, unless
+  there was input meanwhile. The screens fade to black over its first 3
+  seconds (all of it, if shorter) and stay black until the lock. Canoe also
+  locks on **loginctl lock-session** and before the system sleeps, holding
+  off sleep until every monitor shows the lock (4 seconds at most), and sets
+  the session's LockedHint while it is locked. Default: 3.
+
+**display_off_delay** = *seconds*
+: Seconds after the screen locked, or after the last input on the lock
+  screen, until Canoe turns the monitors off; without a locker, seconds after
+  the session went idle. Input turns them back on and goes nowhere itself.
+  An **idle** block inhibitor of **systemd-logind**(8) keeps them on. 0 never
+  turns them off. Default: 300.
 
 **emulate_sway** = true | false
 : Answer sway's IPC on the socket **SWAYSOCK** names (set for programs Canoe

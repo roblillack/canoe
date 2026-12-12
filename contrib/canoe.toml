@@ -22,7 +22,8 @@
 
 # Programs Canoe launches. Each is a program name or an argv array. A plain
 # string is not run through a shell, so pass arguments as an array, e.g.
-# lock_cmd = ["swaylock", "-f", "-c", "000000"].
+# lock_cmd = ["swaylock", "-f", "-c", "000000"]. lock_cmd = [] means no
+# locker: nothing locks the screen, and sleep isn't held off for one.
 #launcher_cmd = "fuzzel"
 #terminal_cmd = "foot"
 #lock_cmd = "swaylock"
@@ -59,6 +60,26 @@
 # them up that way again when the combination comes back. Kept in
 # ~/.local/state/canoe/outputs.toml. See "Multiple Outputs" in the README.
 #remember_outputs = true
+
+# Seconds without input (while no program holds off idling, as video players
+# do) after which Canoe tells logind the session is idle: `loginctl
+# show-session` reports it as IdleHint, and logind's IdleAction acts on it.
+# 0 never tells it.
+#idle_after = 300
+
+# Seconds after the session went idle until Canoe runs lock_cmd, unless
+# there is input meanwhile. The screens fade to black over its first 3
+# seconds (all of it, if shorter) and stay black until the lock. Canoe also
+# locks on `loginctl lock-session` and before the system sleeps.
+# lock_cmd = [] turns all of this off.
+#lock_delay = 3
+
+# Seconds after the screen locked (or after the last input on the lock
+# screen) until Canoe turns the monitors off. Without a locker, seconds after
+# the session went idle. Input turns them back on; that key press or click
+# goes nowhere. `systemd-inhibit --what=idle` keeps them on. 0 never turns
+# them off.
+#display_off_delay = 300
 
 # Pretend to be sway and KWin for screenshot tools that only work with them
 # (see Screenshots in the README). Changes apply on reload.

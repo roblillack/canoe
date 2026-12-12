@@ -75,6 +75,8 @@ regex = "1"
 # channel.
 zbus = "5"
 futures-channel = "0.3"
+# Streams of logind's signals, on zbus's executor
+futures-util = { version = "0.3", default-features = false }
 
 # Replies of the sway IPC emulation (emulate_sway)
 serde_json = "1"

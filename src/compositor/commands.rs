@@ -5,7 +5,7 @@
 use std::sync::atomic::Ordering;
 
 use super::protocols::primary_output::PrimaryOutputHandler;
-use super::{LockState, State};
+use super::State;
 
 /// A command, as understood from its arguments.
 #[derive(Debug, PartialEq, Eq)]
@@ -72,11 +72,7 @@ fn reload(state: &mut State) -> Result<String, String> {
 }
 
 fn lock(state: &mut State) -> Result<String, String> {
-    if !matches!(state.lock_state, LockState::Unlocked) {
-        return Err("the screen is already locked".to_string());
-    }
-    let context = state.context.borrow();
-    context.spawn(&context.config.lock_cmd);
+    state.start_locker()?;
     Ok(String::new())
 }
 
@@ -103,6 +99,9 @@ impl State {
         self.apply_pointer_config();
         self.apply_sway_emulation();
         self.apply_kwin_emulation();
+        self.apply_idle_config();
+        self.apply_display_off_config();
+        self.apply_lock_config();
         self.update_x11_settings();
         self.apply_render_config();
         self.schedule_wm();

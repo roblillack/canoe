@@ -8,9 +8,19 @@ use crate::config::{TitleAlign, UiConfig};
 use resvg::{tiny_skia, usvg};
 use smithay::utils::{Buffer, Rectangle};
 
-/// Titlebar height in logical pixels: `0.8·font_size` rounded, doubled plus
-/// one so the bar always has a center row.
+/// The line between the titlebar and the window's content, in logical
+/// pixels. It is the titlebar's bottom row, so it never covers content.
+const SEPARATOR_HEIGHT: i32 = 1;
+
+/// Titlebar height in logical pixels: the bar holding the buttons and the
+/// title, and the separator line below it.
 pub fn titlebar_height(ui: &UiConfig) -> i32 {
+    bar_height(ui) + SEPARATOR_HEIGHT
+}
+
+/// The bar's height in logical pixels: `0.8·font_size` rounded, doubled plus
+/// one so the bar always has a center row.
+fn bar_height(ui: &UiConfig) -> i32 {
     let base = (0.8 * ui.font_size).round() as i32;
     (base * 2 + 1).max(1)
 }
@@ -224,8 +234,10 @@ struct FrameRects {
     outer: Rect,
     /// Inside the border: titlebar and content.
     inside: Rect,
-    /// The titlebar strip.
+    /// The bar holding the buttons and the title.
     titlebar: Rect,
+    /// The line between the bar and the content.
+    separator: Rect,
     /// The transparent content cut-out.
     content: Rect,
 }
@@ -252,11 +264,20 @@ impl FrameRects {
         );
         let (dx, dy) = (scale.position(origin.x), scale.position(origin.y));
         let inside = frame.inside.translate(-dx, -dy);
+        // The separator takes the titlebar strip's last rows, a line thick
+        // however the strip rounds.
+        let separator = scale.line().min(frame.title_height);
+        let bar = frame.title_height - separator;
         Self {
             outer: frame.outer.translate(-dx, -dy),
             inside,
             titlebar: Rect {
-                height: frame.title_height,
+                height: bar,
+                ..inside
+            },
+            separator: Rect {
+                y: inside.y + bar,
+                height: separator,
                 ..inside
             },
             content: Rect {
@@ -332,7 +353,7 @@ impl IconCache {
 }
 
 /// The titlebar buttons in logical pixels, relative to the titlebar's
-/// top-left corner.
+/// top-left corner. They fill the bar, above the separator.
 pub fn button_rects(
     content_width: i32,
     titlebar_height: i32,
@@ -343,7 +364,7 @@ pub fn button_rects(
         x: 0,
         y: 0,
         width: content_width,
-        height: titlebar_height,
+        height: (titlebar_height - SEPARATOR_HEIGHT).max(0),
     };
     layout_buttons(strip, BUTTON_GAP, show_minimize, show_maximize)
 }
@@ -671,16 +692,17 @@ impl Titlebar {
             if let Some(maximize) = buttons.maximize {
                 divider(maximize.x - line);
             }
+        }
 
-            if rects.content.height > 0 {
-                renderer.fill_rect(
-                    title.x,
-                    title.bottom(),
-                    title.width,
-                    line,
-                    rgba_to_argb(border_colors.outer),
-                );
-            }
+        let separator = rects.separator;
+        if separator.height > 0 {
+            renderer.fill_rect(
+                separator.x,
+                separator.y,
+                separator.width,
+                separator.height,
+                rgba_to_argb(border_colors.outer),
+            );
         }
     }
 
@@ -766,7 +788,7 @@ impl Titlebar {
         let scale = self.scale;
         let rects = self.rects;
         let bevel = (scale.bevel(1), scale.bevel(2));
-        let titlebar_height = titlebar_height(ui);
+        let titlebar_height = bar_height(ui);
         let button_size = rects.titlebar.height;
         let icon_size = scale
             .px(icon_size_for_titlebar(titlebar_height))
@@ -788,7 +810,7 @@ impl Titlebar {
 
         // The surface spans the whole window, but only the border ring and
         // the titlebar carry pixels: the window's content is left out.
-        let hole = frame_hole(&rects, scale.line());
+        let hole = frame_hole(&rects);
 
         #[cfg(feature = "debug-logging")]
         let prep_t0 = std::time::Instant::now();
@@ -889,11 +911,10 @@ impl Titlebar {
     /// Damage only the painted frame (border ring + titlebar), leaving the
     /// transparent content cut-out in the middle untouched.
     fn damage_frame(&self) {
-        // Transparent content cut-out in buffer pixels. The separator line
-        // between titlebar and content stays inside the damaged top strip.
+        // Transparent content cut-out in buffer pixels.
         let content = self.rects.content;
         let cut_x0 = content.x;
-        let cut_y0 = content.y + self.scale.line();
+        let cut_y0 = content.y;
         let cut_x1 = content.right();
         let cut_y1 = content.bottom();
 
@@ -1082,17 +1103,13 @@ fn build_button_bevel_cache(
 }
 
 /// Fill the ring between `outer` and `inner` (which lies within it).
-/// What a frame leaves transparent: the content, below the line that
-/// separates it from the titlebar. `None` if that is nothing.
-fn frame_hole(rects: &FrameRects, line: i32) -> Option<Rectangle<i32, Buffer>> {
+/// What a frame leaves transparent: the content. `None` if that is nothing.
+fn frame_hole(rects: &FrameRects) -> Option<Rectangle<i32, Buffer>> {
     let content = rects.content;
-    // The titlebar's bottom line is drawn over the content's first rows.
-    let line = if rects.titlebar.height > 0 { line } else { 0 };
-    let height = content.height - line;
-    (content.width > 0 && height > 0).then(|| {
+    (content.width > 0 && content.height > 0).then(|| {
         Rectangle::new(
-            (content.x, content.y + line).into(),
-            (content.width, height).into(),
+            (content.x, content.y).into(),
+            (content.width, content.height).into(),
         )
     })
 }
@@ -1670,7 +1687,7 @@ mod tests {
                 .px(icon_size_for_titlebar(TITLE))
                 .clamp(1, button_size.max(1));
             let icons = IconCache::build(icon_size);
-            let hole = frame_hole(&rects, scale.line());
+            let hole = frame_hole(&rects);
             assert!(hole.is_some());
             for frame_style in [
                 FrameStyle::Normal,
@@ -1729,10 +1746,53 @@ mod tests {
                 let (dx, dy) = (scale.position(origin.x), scale.position(origin.y));
                 assert_eq!(rects.outer.translate(dx, dy), device.outer);
                 assert_eq!(rects.content.translate(dx, dy), content(&device));
-                assert_eq!(rects.titlebar.bottom(), rects.content.y);
-                assert_eq!(rects.titlebar.height, device.title_height);
+                assert_eq!(rects.titlebar.bottom(), rects.separator.y);
+                assert_eq!(rects.separator.bottom(), rects.content.y);
+                assert_eq!(
+                    rects.titlebar.height + rects.separator.height,
+                    device.title_height
+                );
                 assert!(rects.outer.x >= 0 && rects.outer.y >= 0);
             }
         }
+    }
+
+    /// The separator is a line thick and sits between the bar and the
+    /// content, leaving every row of the content to the client.
+    #[test]
+    fn the_separator_sits_above_the_content() {
+        for scale in SCALES.map(Scale::new) {
+            for fit in [FrameFit::Tiled, FrameFit::Floating] {
+                for x in -8..8 {
+                    let origin = Origin::new(x - BORDER, x - BORDER - TITLE);
+                    let rects = FrameRects::new(&scale, fit, origin, BORDER, TITLE, 100, 80);
+                    let at = format!("{fit:?} at {}, window at {x}", scale.factor());
+                    assert_eq!(rects.separator.height, scale.line(), "{at}");
+                    assert_eq!(rects.separator.bottom(), rects.content.y, "{at}");
+                    let hole = frame_hole(&rects).unwrap();
+                    assert_eq!(hole.loc.y, rects.content.y, "{at}");
+                    assert_eq!(hole.size.h, rects.content.height, "{at}");
+                }
+            }
+        }
+    }
+
+    /// The buttons fill the bar and leave the separator row alone.
+    #[test]
+    fn buttons_fill_the_bar_above_the_separator() {
+        let buttons = button_rects(300, TITLE, true, true);
+        let bar = TITLE - SEPARATOR_HEIGHT;
+        for button in [Some(buttons.close), buttons.hide, buttons.maximize] {
+            let button = button.unwrap();
+            assert_eq!((button.y, button.height, button.width), (0, bar, bar));
+        }
+        assert_eq!(
+            button_at(300, BORDER, BORDER + 1, BORDER + bar - 1, TITLE, true, true),
+            Some(TitlebarButton::Close)
+        );
+        assert_eq!(
+            button_at(300, BORDER, BORDER + 1, BORDER + bar, TITLE, true, true),
+            None
+        );
     }
 }

@@ -18,6 +18,7 @@ use smithay::utils::{Logical, Point, Rectangle, SERIAL_COUNTER};
 use smithay::wayland::selection::data_device::DnDGrab;
 use smithay::wayland::shell::wlr_layer::{KeyboardInteractivity, Layer as WlrLayer};
 
+use super::display_power::UserInput;
 use super::{KeyConsumer, LockState, State};
 use crate::canoe::{self, PointerTarget};
 use crate::config::{modifiers, KeyboardConfig, LayoutSwitch};
@@ -84,6 +85,43 @@ enum KeyAction {
 
 impl State {
     pub fn process_input_event<B: InputBackend>(&mut self, event: InputEvent<B>) {
+        // What lights the monitors, and may go nowhere for it.
+        let input = match &event {
+            InputEvent::Keyboard { event } => Some(UserInput::Key(
+                event.key_code(),
+                event.state() == KeyState::Pressed,
+            )),
+            InputEvent::PointerButton { event } => Some(UserInput::Button(
+                event.button_code(),
+                event.state() == ButtonState::Pressed,
+            )),
+            // Gestures, touch and tablets aren't passed on to clients yet,
+            // but someone is at the computer all the same.
+            InputEvent::PointerMotion { .. }
+            | InputEvent::PointerMotionAbsolute { .. }
+            | InputEvent::PointerAxis { .. }
+            | InputEvent::GestureSwipeBegin { .. }
+            | InputEvent::GestureSwipeUpdate { .. }
+            | InputEvent::GestureSwipeEnd { .. }
+            | InputEvent::GesturePinchBegin { .. }
+            | InputEvent::GesturePinchUpdate { .. }
+            | InputEvent::GesturePinchEnd { .. }
+            | InputEvent::GestureHoldBegin { .. }
+            | InputEvent::GestureHoldEnd { .. }
+            | InputEvent::TouchDown { .. }
+            | InputEvent::TouchMotion { .. }
+            | InputEvent::TouchUp { .. }
+            | InputEvent::TouchCancel { .. }
+            | InputEvent::TouchFrame { .. }
+            | InputEvent::TabletToolAxis { .. }
+            | InputEvent::TabletToolProximity { .. }
+            | InputEvent::TabletToolTip { .. }
+            | InputEvent::TabletToolButton { .. } => Some(UserInput::Other),
+            _ => None,
+        };
+        if input.is_some_and(|input| !self.let_input_through(input)) {
+            return;
+        }
         match event {
             InputEvent::Keyboard { event } => {
                 let pressed = event.state() == KeyState::Pressed;
@@ -139,27 +177,6 @@ impl State {
                     SwitchState::On => super::output_profiles::Lid::Closed,
                     SwitchState::Off => super::output_profiles::Lid::Open,
                 });
-            }
-            // Not passed on to clients yet, but someone is at the
-            // computer, so the screen shouldn't lock or turn off.
-            InputEvent::GestureSwipeBegin { .. }
-            | InputEvent::GestureSwipeUpdate { .. }
-            | InputEvent::GestureSwipeEnd { .. }
-            | InputEvent::GesturePinchBegin { .. }
-            | InputEvent::GesturePinchUpdate { .. }
-            | InputEvent::GesturePinchEnd { .. }
-            | InputEvent::GestureHoldBegin { .. }
-            | InputEvent::GestureHoldEnd { .. }
-            | InputEvent::TouchDown { .. }
-            | InputEvent::TouchMotion { .. }
-            | InputEvent::TouchUp { .. }
-            | InputEvent::TouchCancel { .. }
-            | InputEvent::TouchFrame { .. }
-            | InputEvent::TabletToolAxis { .. }
-            | InputEvent::TabletToolProximity { .. }
-            | InputEvent::TabletToolTip { .. }
-            | InputEvent::TabletToolButton { .. } => {
-                self.idle_notifier_state.notify_activity(&self.seat);
             }
             _ => {}
         }
@@ -232,7 +249,6 @@ impl State {
         } else {
             KeyState::Released
         };
-        self.idle_notifier_state.notify_activity(&self.seat);
 
         let (filter, mods_changed) =
             keyboard.input_intercept(self, keycode, state_key, |state, _mods, handle| {
@@ -364,7 +380,6 @@ impl State {
         time: u32,
         relative: Option<RelativeMotion>,
     ) {
-        self.idle_notifier_state.notify_activity(&self.seat);
         self.move_pointer(location, time, relative);
     }
 
@@ -582,7 +597,6 @@ impl State {
     pub fn on_pointer_button(&mut self, button: u32, pressed: bool, time: u32) {
         let serial = SERIAL_COUNTER.next_serial();
         let pointer = self.seat.get_pointer().unwrap();
-        self.idle_notifier_state.notify_activity(&self.seat);
         if pressed {
             if !self.pressed_buttons.contains(&button) {
                 self.pressed_buttons.push(button);
@@ -698,7 +712,6 @@ impl State {
     }
 
     pub fn on_pointer_axis(&mut self, frame: AxisFrame) {
-        self.idle_notifier_state.notify_activity(&self.seat);
         if self.pointer_op.is_some() || self.canoe_grab.is_some() {
             return;
         }

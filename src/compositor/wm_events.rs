@@ -123,6 +123,10 @@ impl State {
         if self.context.borrow_mut().take_pending_rebind_xkb() {
             reregister_xkb_bindings(self);
         }
+        if self.context.borrow_mut().take_pending_lock() {
+            // Nothing to tell anyone when it is locked already.
+            let _ = self.start_locker();
+        }
         // If in icon focus mode, validate that the selected icon still exists
         {
             let mut context = self.context.borrow_mut();
@@ -856,14 +860,17 @@ impl State {
             lock_surface: None,
             global: Some(global),
             bound: Vec::new(),
-            powered: true,
+            power: super::display_power::Power::On,
             redraw_needed: true,
             frame_pending: false,
+            lock_queued: false,
+            lock_shown: false,
         });
         self.output_management_state.update::<State>();
         self.output_changed(&output);
         self.announce_lids();
         self.queue_output_profile();
+        self.output_connected_while_asleep(&output);
     }
 
     pub fn remove_output(&mut self, output: &Output) {
@@ -871,6 +878,7 @@ impl State {
             return;
         };
         let managed = self.outputs.remove(index);
+        self.remember_output_mode(output);
         self.output_management_state.remove_head(output);
         self.output_power_state.output_removed(output);
         self.gamma_control_state.output_removed(output);
@@ -1107,6 +1115,7 @@ impl State {
             let keyboard = self.seat.get_keyboard().unwrap();
             keyboard.set_focus(self, None, Serial::from(0));
         }
+        self.display_off_on_lock(locked);
         self.schedule_wm();
         self.queue_redraw_all();
     }

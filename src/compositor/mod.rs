@@ -12,11 +12,15 @@ pub mod backend;
 pub mod capture;
 pub mod commands;
 pub mod cursor;
+pub mod display_power;
 pub mod focus;
 pub mod handlers;
 pub mod icon_tooltip;
+pub mod idle;
 pub mod input;
 pub mod kwin_screenshot;
+pub mod lock;
+pub mod logind;
 pub mod memory;
 pub mod output_profiles;
 pub mod protocol_handlers;
@@ -280,18 +284,23 @@ pub struct ManagedOutput {
             smithay::reexports::wayland_server::protocol::wl_output::WlOutput,
         >,
     >,
-    /// Not turned off through output power management. Only meaningful
-    /// while enabled; a disabled output is powered on again when enabled.
-    pub powered: bool,
+    /// Whether its monitor is on (see [`display_power`]). Only meaningful
+    /// while enabled; a disabled output is on again when enabled.
+    pub power: display_power::Power,
     pub redraw_needed: bool,
     pub frame_pending: bool,
+    /// The frame last queued was drawn while the session was locked.
+    pub lock_queued: bool,
+    /// The frame on screen was drawn while the session was locked, so it
+    /// shows nothing from behind the lock.
+    pub lock_shown: bool,
 }
 
 impl ManagedOutput {
     /// Whether the output is drawn: part of the layout and powered on.
     /// Clients on an output that isn't drawn get no frame callbacks.
     pub fn displayed(&self) -> bool {
-        self.enabled && self.powered
+        self.enabled && !self.power.is_off()
     }
 }
 
@@ -388,6 +397,8 @@ pub struct State {
     pub single_pixel_buffer_state: SinglePixelBufferState,
     pub idle_notifier_state: IdleNotifierState<State>,
     pub idle_inhibit_state: IdleInhibitManagerState,
+    /// Whether the session is idle, and what keeps it from going idle.
+    pub idle: idle::Idle,
     pub pointer_constraints_state: PointerConstraintsState,
     pub relative_pointer_state: RelativePointerManagerState,
     pub screencopy_state: protocols::screencopy::ScreencopyManagerState,
@@ -418,6 +429,10 @@ pub struct State {
     /// X11 windows mapped but still waiting for Xwayland to associate their
     /// surface.
     pub x11_pending: Vec<smithay::xwayland::X11Surface>,
+    /// What those windows asked of the window manager meanwhile — to be
+    /// maximized, say, which a program asks right after mapping its window.
+    /// Carried out once they are managed.
+    pub x11_pending_requests: Vec<(smithay::xwayland::X11Surface, crate::canoe::WindowEvent)>,
     /// X11 windows not managed by the window manager (menus, tooltips and
     /// other override-redirect windows), bottom first.
     pub x11_unmanaged: Vec<smithay::xwayland::X11Surface>,
@@ -493,6 +508,25 @@ pub struct State {
     pub ipc_server: Option<crate::ipc::Server>,
     /// KWin's screenshot interface, while emulated (`emulate_kwin`).
     pub kwin_screenshot: Option<kwin_screenshot::KwinScreenshot>,
+    /// The connection to logind, for a canoe on a seat's monitors.
+    pub logind: Option<logind::Logind>,
+    /// Canoe shows the session on a seat's monitors, rather than in a
+    /// window or headless: it takes part in the login session, and locks
+    /// the screen when the session goes idle.
+    pub session_owner: bool,
+    /// Locks the screen `lock_delay` after the session went idle.
+    pub idle_lock_timer: Option<smithay::reexports::calloop::RegistrationToken>,
+    /// Runs `lock_cmd` again after the locker died with the session locked.
+    pub locker_restart: Option<smithay::reexports::calloop::RegistrationToken>,
+    /// When the locker was last started again that way.
+    pub locker_restarted: Option<Instant>,
+    /// The screens fading to black before the session locks on idling.
+    pub idle_fade: Option<lock::IdleFade>,
+    /// What the fade draws, per output.
+    pub fade_buffers:
+        HashMap<OutputKey, smithay::backend::renderer::element::solid::SolidColorBuffer>,
+    /// Turning the monitors off when idle.
+    pub display_power: display_power::DisplayPower,
     /// sway's IPC socket, while emulated (`emulate_sway`).
     pub sway_ipc: Option<sway_ipc::SwayIpc>,
     /// Looks after `ipc_server`'s connections while there are any.
@@ -519,11 +553,18 @@ pub struct State {
 #[derive(Default)]
 pub struct ClientState {
     pub compositor_state: CompositorClientState,
+    /// Tells the event loop the client went away, see
+    /// [`State::locker_maybe_gone`].
+    pub gone: Option<smithay::reexports::calloop::channel::Sender<()>>,
 }
 
 impl ClientData for ClientState {
     fn initialized(&self, _client_id: ClientId) {}
-    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
+    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {
+        if let Some(gone) = &self.gone {
+            let _ = gone.send(());
+        }
+    }
 }
 
 impl State {
@@ -589,6 +630,7 @@ impl State {
 
         let mut seat: Seat<State> = seat_state.new_wl_seat(&dh, "seat0");
         let keyboard_config = context.borrow().config.keyboard.clone();
+        let idle = idle::Idle::new(context.borrow().config.idle_after);
         {
             let config = &keyboard_config;
             let added = seat.add_keyboard(
@@ -613,11 +655,16 @@ impl State {
         // Listen for clients.
         let source = ListeningSocketSource::new_auto()?;
         let socket_name = source.socket_name().to_os_string();
-        loop_handle.insert_source(source, |stream, _, state: &mut State| {
-            if let Err(err) = state
-                .display_handle
-                .insert_client(stream, Arc::new(ClientState::default()))
-            {
+        let (client_gone, clients_gone) = smithay::reexports::calloop::channel::channel();
+        loop_handle.insert_source(clients_gone, |_, _, state: &mut State| {
+            state.locker_maybe_gone();
+        })?;
+        loop_handle.insert_source(source, move |stream, _, state: &mut State| {
+            let client = ClientState {
+                gone: Some(client_gone.clone()),
+                ..ClientState::default()
+            };
+            if let Err(err) = state.display_handle.insert_client(stream, Arc::new(client)) {
                 eprintln!("canoe: failed to add client: {err}");
             }
         })?;
@@ -635,7 +682,7 @@ impl State {
         let theme = context.borrow().config.xcursor_theme_resolved();
         let cursor = cursor::CursorTheme::new(theme.name_or_default(), theme.size_or_default());
 
-        let state = State {
+        let mut state = State {
             display_handle: dh,
             loop_handle,
             loop_signal,
@@ -662,6 +709,7 @@ impl State {
             presentation_state,
             single_pixel_buffer_state,
             idle_notifier_state,
+            idle,
             idle_inhibit_state,
             pointer_constraints_state,
             relative_pointer_state,
@@ -684,6 +732,7 @@ impl State {
             xwayland_shell_state,
             xwm: None,
             x11_pending: Vec::new(),
+            x11_pending_requests: Vec::new(),
             x11_unmanaged: Vec::new(),
             x11_stacking: Vec::new(),
             xwayland_client: None,
@@ -722,6 +771,14 @@ impl State {
             session_lock: None,
             ipc_server: None,
             kwin_screenshot: None,
+            logind: None,
+            session_owner: false,
+            idle_lock_timer: None,
+            locker_restart: None,
+            locker_restarted: None,
+            idle_fade: None,
+            fade_buffers: HashMap::new(),
+            display_power: Default::default(),
             sway_ipc: None,
             ipc_timer: None,
             trim_timer: None,
@@ -740,6 +797,8 @@ impl State {
             let theme = state.context.borrow().config.xcursor_theme_resolved();
             seat.borrow().set_xcursor_theme(&theme);
         }
+        // Going idle counts from startup, as if there had been input.
+        state.arm_idle_timer();
 
         Ok(state)
     }
@@ -809,6 +868,7 @@ impl State {
     /// rendering `output`.
     pub fn post_render(&mut self, output: &Output) {
         self.advance_warps();
+        self.advance_idle_fade();
         let time = self.start_time.elapsed();
         for window in &self.windows {
             if window.hidden {

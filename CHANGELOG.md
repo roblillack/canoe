@@ -23,6 +23,21 @@ While pre-1.0, the minor version is bumped for breaking changes.
 - Icons for minimized windows in `/etc/xdg/canoe/icons/`, or under another
   directory of `XDG_CONFIG_DIRS`. A user's own icon in
   `$XDG_CONFIG_HOME/canoe/icons/` takes precedence over them.
+- Canoe tells logind when the session is idle (`IdleHint`), after
+  `idle_after` seconds without input (300 by default) while no program holds
+  off idling, so logind's `IdleAction` works. (#127)
+- Canoe locks the screen with `lock_cmd`: `lock_delay` seconds (3 by default)
+  after the session went idle, with the screens fading to black over the first
+  3 seconds, on `loginctl lock-session`, and before the system sleeps, so waking
+  never shows the desktop. logind's `LockedHint` follows the lock. A locker
+  that dies is started again. `lock_cmd = []` means no locker. (#128)
+- Canoe turns the monitors off `display_off_delay` seconds (300 by default)
+  after the screen locked, or after the session went idle without a locker,
+  and back on with the next input, which goes nowhere itself. logind's `idle`
+  inhibitors keep them on. Windows of monitors that look unplugged while off
+  wait for them to come back. Outputs turned off through
+  wlr-output-power-management (e.g. `wlopm`) stay off until turned on that
+  way. (#45, #132)
 
 ### Changed
 
@@ -45,6 +60,20 @@ While pre-1.0, the minor version is bumped for breaking changes.
 - Maximized windows are no longer moved where they shouldn't be: one that
   maximizes itself while being dragged stays in place, and one of a fixed
   size can't be snapped or dragged away. (#126)
+- An X11 program that asks to be maximized or fullscreen right after mapping
+  its window, before Xwayland gave it a surface, gets that, instead of the
+  request being dropped. (#133)
+- Only input from devices and virtual keyboards and pointers keeps the
+  session from going idle, not Canoe moving the pointer itself, e.g. to
+  refocus what is under it when a window closes.
+- A monitor turned off and on with its power button comes back in the mode
+  it had, rather than its preferred one: many monitors look unplugged while
+  off, and the kernel forgets their mode. A monitor without one to go back
+  to gets its mode from the latest layout with it, at once rather than in a
+  second modeset once the layout is restored.
+- The line under a window's titlebar no longer covers the top row of the
+  window's content; it is now part of the titlebar, which grows by a pixel.
+  (#134)
 
 ## [0.7.0] - 2026-12-04
 
