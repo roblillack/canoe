@@ -54,6 +54,9 @@ While pre-1.0, the minor version is bumped for breaking changes.
 - Maximized windows are no longer moved where they shouldn't be: one that
   maximizes itself while being dragged stays in place, and one of a fixed
   size can't be snapped or dragged away. (#126)
+- An X11 program that asks to be maximized or fullscreen right after mapping
+  its window, before Xwayland gave it a surface, gets that, instead of the
+  request being dropped. (#133)
 - Only input from devices and virtual keyboards and pointers keeps the
   session from going idle, not Canoe moving the pointer itself, e.g. to
   refocus what is under it when a window closes.

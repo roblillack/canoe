@@ -421,6 +421,10 @@ pub struct State {
     /// X11 windows mapped but still waiting for Xwayland to associate their
     /// surface.
     pub x11_pending: Vec<smithay::xwayland::X11Surface>,
+    /// What those windows asked of the window manager meanwhile — to be
+    /// maximized, say, which a program asks right after mapping its window.
+    /// Carried out once they are managed.
+    pub x11_pending_requests: Vec<(smithay::xwayland::X11Surface, crate::canoe::WindowEvent)>,
     /// X11 windows not managed by the window manager (menus, tooltips and
     /// other override-redirect windows), bottom first.
     pub x11_unmanaged: Vec<smithay::xwayland::X11Surface>,
@@ -718,6 +722,7 @@ impl State {
             xwayland_shell_state,
             xwm: None,
             x11_pending: Vec::new(),
+            x11_pending_requests: Vec::new(),
             x11_unmanaged: Vec::new(),
             x11_stacking: Vec::new(),
             xwayland_client: None,
