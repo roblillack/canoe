@@ -149,7 +149,8 @@ impl State {
         if pointer.current_focus().as_ref() == Some(surface) {
             return;
         }
-        if let super::input::Hit::Client { surface: hit, .. } = self.hit_test(self.pointer_location) {
+        if let super::input::Hit::Client { surface: hit, .. } = self.hit_test(self.pointer_location)
+        {
             if &hit == surface {
                 self.refresh_pointer_focus();
             }
@@ -1008,6 +1009,7 @@ impl State {
         if let Some(managed) = self.outputs.iter_mut().find(|o| &o.output == output) {
             managed.lock_shown = managed.lock_queued;
         }
+        self.output_lit(output);
         self.lock_maybe_shown();
     }
 

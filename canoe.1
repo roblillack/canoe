@@ -234,6 +234,9 @@ as \f[B]wdisplays\f[R](1) or \f[B]wlr\-randr\f[R](1).
 Monitors are recognized by make, model and serial number.
 On a laptop, whether the lid is closed counts as part of the
 combination.
+A monitor that goes away and comes back, e.g.\ turned off and on with
+its power button, comes back in the mode it had, or else its mode in the
+latest layout with it.
 .PP
 Each combination can have a primary output: the one new windows open on
 when monitors come or go, and the one launchers and panels without an
@@ -341,13 +344,23 @@ Default: 300.
 \f[B]lock_delay\f[R] = \f[I]seconds\f[R]
 Seconds after the session went idle until Canoe runs \f[B]lock_cmd\f[R],
 unless there was input meanwhile.
-The screens fade to black over its first second and stay black until the
-lock.
+The screens fade to black over its first 3 seconds (all of it, if
+shorter) and stay black until the lock.
 Canoe also locks on \f[B]loginctl lock\-session\f[R] and before the
 system sleeps, holding off sleep until every monitor shows the lock (4
 seconds at most), and sets the session\(cqs LockedHint while it is
 locked.
-Default: 1.
+Default: 3.
+.TP
+\f[B]display_off_delay\f[R] = \f[I]seconds\f[R]
+Seconds after the screen locked, or after the last input on the lock
+screen, until Canoe turns the monitors off; without a locker, seconds
+after the session went idle.
+Input turns them back on and goes nowhere itself.
+An \f[B]idle\f[R] block inhibitor of \f[B]systemd\-logind\f[R](8) keeps
+them on.
+0 never turns them off.
+Default: 300.
 .TP
 \f[B]emulate_sway\f[R] = true | false
 Answer sway\(cqs IPC on the socket \f[B]SWAYSOCK\f[R] names (set for

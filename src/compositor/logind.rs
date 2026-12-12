@@ -21,6 +21,9 @@
 //!   delayed at all.
 //! - On waking, Canoe starts the outputs over, as some drivers (NVIDIA's)
 //!   leave them dark.
+//! - Canoe keeps the monitors on while logind has an `idle` block
+//!   inhibitor (`systemd-inhibit --what=idle`), and turns them back on
+//!   when one is taken (see [`super::display_power`]).
 //!
 //! The session is the one named by `XDG_SESSION_ID`, the one libseat took
 //! the seat for. Without it, or if logind doesn't know it, logind picks the
@@ -31,6 +34,7 @@
 //! and never awaited by the event loop, and signals come back to the event
 //! loop through a channel.
 
+use std::collections::HashMap;
 use std::os::fd::OwnedFd;
 use std::time::Duration;
 
@@ -39,7 +43,7 @@ use smithay::reexports::calloop::channel::{self, Channel, Event, Sender};
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{LoopHandle, RegistrationToken};
 use zbus::message::Type as MessageType;
-use zbus::zvariant::OwnedObjectPath;
+use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 use zbus::MatchRule;
 
 use super::State;
@@ -48,6 +52,7 @@ const LOGIND: &str = "org.freedesktop.login1";
 const MANAGER_PATH: &str = "/org/freedesktop/login1";
 const MANAGER: &str = "org.freedesktop.login1.Manager";
 const SESSION: &str = "org.freedesktop.login1.Session";
+const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
 /// How long the system's sleep waits for the lock to show, at most. Under
 /// logind's `InhibitDelayMaxSec`, 5 seconds unless configured otherwise,
@@ -65,6 +70,8 @@ enum Message {
     SleepInhibitor(OwnedFd),
     /// The system is about to sleep (`true`), or woke (`false`).
     PrepareForSleep(bool),
+    /// Whether logind has an `idle` block inhibitor.
+    IdleBlocked(bool),
 }
 
 /// The connection to logind.
@@ -125,6 +132,10 @@ impl Logind {
         logind.spawn(
             watch_sleep(logind.connection.clone(), logind.sender.clone()),
             "canoe logind sleep",
+        );
+        logind.spawn(
+            watch_idle_block(logind.connection.clone(), logind.sender.clone()),
+            "canoe logind idle block",
         );
         Ok(logind)
     }
@@ -238,6 +249,70 @@ async fn watch_sleep(connection: zbus::Connection, sender: Sender<Message>) {
     }
 }
 
+/// Pass on whether logind has an `idle` block inhibitor, at first and
+/// whenever its `BlockInhibited` changes.
+async fn watch_idle_block(connection: zbus::Connection, sender: Sender<Message>) {
+    let path = OwnedObjectPath::try_from(MANAGER_PATH).expect("a valid object path");
+    let mut changes = match signals(&connection, path, PROPERTIES, "PropertiesChanged").await {
+        Ok(changes) => changes,
+        Err(e) => {
+            eprintln!("canoe: can't hear logind's inhibitors change: {e}");
+            return;
+        }
+    };
+    loop {
+        match idle_blocked(&connection).await {
+            Ok(blocked) => {
+                if sender.send(Message::IdleBlocked(blocked)).is_err() {
+                    return;
+                }
+            }
+            Err(e) => {
+                eprintln!("canoe: can't read logind's inhibitors: {e}");
+                return;
+            }
+        }
+        // Until the next change of BlockInhibited, with or without its
+        // value along.
+        loop {
+            let Some(message) = changes.next().await else {
+                return;
+            };
+            let Ok(message) = message else {
+                continue;
+            };
+            let body = message.body();
+            let Ok((interface, changed, invalidated)) =
+                body.deserialize::<(String, HashMap<String, OwnedValue>, Vec<String>)>()
+            else {
+                continue;
+            };
+            if interface == MANAGER
+                && (changed.contains_key("BlockInhibited")
+                    || invalidated.iter().any(|name| name == "BlockInhibited"))
+            {
+                break;
+            }
+        }
+    }
+}
+
+/// Whether logind's `BlockInhibited` (e.g. `sleep:idle`) holds off idling.
+async fn idle_blocked(connection: &zbus::Connection) -> zbus::Result<bool> {
+    let reply = connection
+        .call_method(
+            Some(LOGIND),
+            MANAGER_PATH,
+            Some(PROPERTIES),
+            "Get",
+            &(MANAGER, "BlockInhibited"),
+        )
+        .await?;
+    let value: OwnedValue = reply.body().deserialize()?;
+    let what = String::try_from(value)?;
+    Ok(what.split(':').any(|what| what == "idle"))
+}
+
 /// The signals `member` of `interface` that logind sends from `path`.
 async fn signals(
     connection: &zbus::Connection,
@@ -334,6 +409,7 @@ impl State {
             }
             Message::PrepareForSleep(true) => self.prepare_for_sleep(),
             Message::PrepareForSleep(false) => self.woke(),
+            Message::IdleBlocked(blocked) => self.set_idle_blocked(blocked),
         }
     }
 
@@ -422,5 +498,6 @@ impl State {
         logind.preparing_sleep = false;
         self.apply_lock_config();
         super::backend::udev::reclaim_display(self);
+        self.display_activity("woke from sleep");
     }
 }

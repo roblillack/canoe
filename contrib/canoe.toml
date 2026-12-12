@@ -74,6 +74,13 @@
 # lock_cmd = [] turns all of this off.
 #lock_delay = 3
 
+# Seconds after the screen locked (or after the last input on the lock
+# screen) until Canoe turns the monitors off. Without a locker, seconds after
+# the session went idle. Input turns them back on; that key press or click
+# goes nowhere. `systemd-inhibit --what=idle` keeps them on. 0 never turns
+# them off.
+#display_off_delay = 300
+
 # Pretend to be sway and KWin for screenshot tools that only work with them
 # (see Screenshots in the README). Changes apply on reload.
 #

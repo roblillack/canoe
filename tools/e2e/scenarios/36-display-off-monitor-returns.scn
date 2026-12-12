@@ -1,0 +1,42 @@
+#! outputs 1280x720,1280x720
+# Many monitors look unplugged while off. A window on one that goes away
+# while the monitors are off waits for it, and for a while after they are
+# woken, and goes back once it is there again. If it doesn't come back,
+# the window moves to a monitor left.
+devices
+spawn $WLTEST --app-id far --title far
+wait-toplevel far 4000
+key super+alt+Right
+sleep 300
+run SWAYSOCK=$(echo $XDG_RUNTIME_DIR/sway-ipc.*.sock) swaymsg -t get_tree | jq -c '.. | objects | select(.app_id? == "far") | .rect.x' > $OUT/01-before.txt
+sleep 4600
+run wlopm > $OUT/02-off.txt
+run wlr-randr --output HEADLESS-2 --off
+sleep 300
+run SWAYSOCK=$(echo $XDG_RUNTIME_DIR/sway-ipc.*.sock) swaymsg -t get_tree | jq -c '.. | objects | select(.app_id? == "far") | .rect.x' > $OUT/03-gone-while-off.txt
+rel 5 5
+sleep 1500
+run SWAYSOCK=$(echo $XDG_RUNTIME_DIR/sway-ipc.*.sock) swaymsg -t get_tree | jq -c '.. | objects | select(.app_id? == "far") | .rect.x' > $OUT/04-woken.txt
+run wlr-randr --output HEADLESS-2 --on
+sleep 500
+run SWAYSOCK=$(echo $XDG_RUNTIME_DIR/sway-ipc.*.sock) swaymsg -t get_tree | jq -c '.. | objects | select(.app_id? == "far") | .rect.x' > $OUT/05-back.txt
+sleep 4600
+run wlopm > $OUT/06-off-again.txt
+run wlr-randr --output HEADLESS-2 --off
+rel 5 5
+sleep 1500
+run SWAYSOCK=$(echo $XDG_RUNTIME_DIR/sway-ipc.*.sock) swaymsg -t get_tree | jq -c '.. | objects | select(.app_id? == "far") | .rect.x' > $OUT/07-still-waiting.txt
+# Input keeps the monitors on meanwhile.
+sleep 1500
+rel 5 5
+sleep 1500
+rel 5 5
+sleep 1500
+rel 5 5
+sleep 1500
+rel 5 5
+sleep 1500
+rel 5 5
+sleep 1500
+rel 5 5
+run SWAYSOCK=$(echo $XDG_RUNTIME_DIR/sway-ipc.*.sock) swaymsg -t get_tree | jq -c '.. | objects | select(.app_id? == "far") | .rect.x' > $OUT/08-moved.txt

@@ -2,6 +2,7 @@
 
 use smithay::backend::input::ButtonState;
 
+use super::display_power::{OffBy, Power, UserInput};
 use super::protocols::gamma_control::{
     delegate_gamma_control, GammaControlHandler, GammaControlManagerState,
 };
@@ -33,7 +34,13 @@ impl VirtualPointerHandler for State {
         match event {
             VirtualPointerEvent::Motion { time, delta } => {
                 let location = self.pointer_location + delta;
-                self.on_pointer_motion(location, time, Some((delta, delta, time as u64 * 1000)));
+                if self.let_input_through(UserInput::Other) {
+                    self.on_pointer_motion(
+                        location,
+                        time,
+                        Some((delta, delta, time as u64 * 1000)),
+                    );
+                }
             }
             VirtualPointerEvent::MotionAbsolute(motion) => {
                 // Over the bound output, else the whole layout.
@@ -43,7 +50,9 @@ impl VirtualPointerHandler for State {
                 };
                 if let Some(area) = area {
                     let location = motion.position_in(area);
-                    self.on_pointer_motion(location, motion.time, None);
+                    if self.let_input_through(UserInput::Other) {
+                        self.on_pointer_motion(location, motion.time, None);
+                    }
                 }
             }
             VirtualPointerEvent::Button {
@@ -51,9 +60,16 @@ impl VirtualPointerHandler for State {
                 button,
                 state,
             } => {
-                self.on_pointer_button(button, state == ButtonState::Pressed, time);
+                let pressed = state == ButtonState::Pressed;
+                if self.let_input_through(UserInput::Button(button, pressed)) {
+                    self.on_pointer_button(button, pressed, time);
+                }
             }
-            VirtualPointerEvent::Axis(frame) => self.on_pointer_axis(frame),
+            VirtualPointerEvent::Axis(frame) => {
+                if self.let_input_through(UserInput::Other) {
+                    self.on_pointer_axis(frame);
+                }
+            }
             VirtualPointerEvent::Frame => {}
         }
     }
@@ -93,7 +109,7 @@ impl State {
         self.output_management_state.set_enabled(output, enabled);
         if enabled {
             // Enabling an output turns it on.
-            self.outputs[index].powered = true;
+            self.outputs[index].power = Power::On;
             self.outputs[index].frame_pending = false;
             let key = self.outputs[index].key;
             let handle = OutputHandle::new(key, self.requests.clone());
@@ -104,6 +120,7 @@ impl State {
             self.forget_retired_wl_outputs(index);
             self.outputs[index].global = Some(output.create_global::<State>(&self.display_handle));
             self.output_changed(output);
+            self.output_connected_while_asleep(output);
         } else {
             self.output_power_state.output_removed(output);
             // The output keeps its CRTC: don't leave a client's ramps on it.
@@ -133,28 +150,6 @@ impl State {
                 let _ = handle.destroy_object::<State>(&Resource::id(&wl_output));
             }
         }
-    }
-
-    /// Turn an enabled output's monitor off or back on. It stays in the
-    /// layout; while off nothing is drawn on it.
-    pub fn set_output_power(&mut self, output: &smithay::output::Output, on: bool) {
-        let Some(managed) = self.outputs.iter_mut().find(|o| &o.output == output) else {
-            return;
-        };
-        if !managed.enabled || managed.powered == on {
-            return;
-        }
-        eprintln!(
-            "canoe: {} powered {}",
-            output.name(),
-            if on { "on" } else { "off" }
-        );
-        managed.powered = on;
-        // A frame queued before blanking never completes.
-        managed.frame_pending = false;
-        super::backend::Backend::update_output_power(self, output);
-        let mode = if on { PowerMode::On } else { PowerMode::Off };
-        self.output_power_state.mode_changed(output, mode);
     }
 }
 
@@ -186,15 +181,18 @@ impl OutputPowerHandler for State {
 
     fn output_power_mode(&self, output: &smithay::output::Output) -> Option<PowerMode> {
         let managed = self.managed_output(output).filter(|o| o.enabled)?;
-        Some(if managed.powered {
-            PowerMode::On
-        } else {
+        Some(if managed.power.is_off() {
             PowerMode::Off
+        } else {
+            PowerMode::On
         })
     }
 
     fn set_output_power_mode(&mut self, output: &smithay::output::Output, mode: PowerMode) -> bool {
-        self.set_output_power(output, mode == PowerMode::On);
+        match mode {
+            PowerMode::On => self.turn_output_on(output),
+            _ => self.turn_output_off(output, OffBy::Client),
+        }
         true
     }
 

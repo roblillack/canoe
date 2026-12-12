@@ -21,6 +21,7 @@ use smithay::reexports::wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New,
 };
 
+use crate::compositor::display_power::UserInput;
 use crate::compositor::State;
 
 const VERSION: u32 = 1;
@@ -99,7 +100,10 @@ impl Dispatch<ZwpVirtualKeyboardV1, VirtualKeyboardData> for State {
                     }
                 }
                 // evdev codes are offset by 8 in xkb.
-                state.on_key(Keycode::new(key + 8), pressed, time);
+                let keycode = Keycode::new(key + 8);
+                if state.let_input_through(UserInput::Key(keycode, pressed)) {
+                    state.on_key(keycode, pressed, time);
+                }
             }
             // Modifier state follows from the key events.
             zwp_virtual_keyboard_v1::Request::Modifiers { .. } => {}
@@ -118,7 +122,10 @@ impl Dispatch<ZwpVirtualKeyboardV1, VirtualKeyboardData> for State {
         let held: Vec<u32> = data.pressed.lock().unwrap().drain().collect();
         let time = state.start_time.elapsed().as_millis() as u32;
         for key in held {
-            state.on_key(Keycode::new(key + 8), false, time);
+            let keycode = Keycode::new(key + 8);
+            if !state.release_swallowed(UserInput::Key(keycode, false)) {
+                state.on_key(keycode, false, time);
+            }
         }
     }
 }

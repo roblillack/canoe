@@ -57,6 +57,12 @@ impl State {
         !self.context.borrow().config.lock_cmd.is_empty()
     }
 
+    /// Whether the screen locks once the session went idle: Canoe shows
+    /// the session on a seat's monitors, and there is a locker.
+    pub fn locks_on_idle(&self) -> bool {
+        self.session_owner && self.has_locker()
+    }
+
     /// Whether a locker has the session.
     fn locker_running(&self) -> bool {
         self.session_lock
@@ -88,7 +94,7 @@ impl State {
         if self.idle_fade.take().is_some() {
             self.queue_redraw_all();
         }
-        if !idle || !self.session_owner || !self.has_locker() {
+        if !idle || !self.locks_on_idle() {
             return;
         }
         let delay = Duration::from_secs(self.context.borrow().config.lock_delay);
@@ -122,15 +128,7 @@ impl State {
             return;
         }
         eprintln!("canoe: the screen locker died, the session stays locked");
-        let off: Vec<_> = self
-            .outputs
-            .iter()
-            .filter(|o| o.enabled && !o.powered)
-            .map(|o| o.output.clone())
-            .collect();
-        for output in off {
-            self.set_output_power(&output, true);
-        }
+        self.turn_all_outputs_on();
         if !self.has_locker() {
             return;
         }
