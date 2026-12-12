@@ -409,6 +409,14 @@ impl State {
         );
         self.x11_parent_changed(&x11);
         self.report_size_hints(key);
+        // What it asked for while it waited, in the order it asked.
+        let (requests, rest) = std::mem::take(&mut self.x11_pending_requests)
+            .into_iter()
+            .partition(|(w, _)| same_window(w, &x11));
+        self.x11_pending_requests = rest;
+        for (_, event) in requests {
+            self.window_request(&surface, event);
+        }
         // The surface may already show something.
         self.toplevel_committed(&surface);
         self.run_wm();
@@ -417,6 +425,8 @@ impl State {
     /// Forget an X11 window that was unmapped or destroyed.
     fn forget_x11_window(&mut self, x11: &X11Surface) {
         self.x11_pending.retain(|w| !same_window(w, x11));
+        self.x11_pending_requests
+            .retain(|(w, _)| !same_window(w, x11));
         self.x11_unmanaged.retain(|w| !same_window(w, x11));
         if let Some(surface) = self.window_for_x11(x11).map(|w| w.wl_surface().clone()) {
             self.remove_toplevel(&surface);
@@ -455,6 +465,9 @@ impl State {
     fn x11_window_request(&mut self, x11: &X11Surface, event: canoe::WindowEvent) {
         if let Some(surface) = self.window_for_x11(x11).map(|w| w.wl_surface().clone()) {
             self.window_request(&surface, event);
+        } else if self.x11_pending.iter().any(|w| same_window(w, x11)) {
+            // Mapped, but not managed until Xwayland associates its surface.
+            self.x11_pending_requests.push((x11.clone(), event));
         }
     }
 
@@ -775,6 +788,7 @@ impl XwmHandler for State {
         self.x11_settings = None;
         self.x11_resources = None;
         self.x11_pending.clear();
+        self.x11_pending_requests.clear();
         self.x11_unmanaged.clear();
         let surfaces: Vec<WlSurface> = self
             .windows
