@@ -67,6 +67,7 @@ While pre-1.0, the minor version is bumped for breaking changes.
   second modeset once the layout is restored.
 - The line under a window's titlebar no longer covers the top row of the
   window's content; it is now part of the titlebar, which grows by a pixel.
+  (#134)
 
 ## [0.7.0] - 2026-12-04
 
