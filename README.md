@@ -581,6 +581,20 @@ beyond -1 and 1 are taken as -1 and 1. What is left out stays as libinput sets
 it up for each device, usually `adaptive` at 0. A `SIGHUP` reload applies
 changes to the devices that are connected. Touchpads always tap to click.
 
+### Rendering
+
+The `[render]` table turns off rendering features, should they cause trouble
+with a driver or program. A reload applies changes to programs started after it.
+
+```toml
+[render]
+explicit_sync = false
+```
+
+`explicit_sync` offers programs linux-drm-syncobj (explicit sync), where the
+GPU supports it. Turn it off if programs freeze or fail with it; they then fall
+back to implicit sync.
+
 ### Hotkeys
 
 Bind arbitrary key chords to commands under the `[hotkeys]` table. Each key is a
@@ -777,8 +791,9 @@ xdg-activation, presentation-time,
 idle-notify and idle-inhibit, wlr-output-power-management,
 wlr-gamma-control (night-light tools such as wlsunset or gammastep), pointer
 constraints and relative pointer, virtual keyboard and pointer, linux-dmabuf,
-and X11 programs through Xwayland (with clipboard and primary selection
-shared both ways).
+linux-drm-syncobj (explicit sync, on the `udev` backend; see
+[Rendering](#rendering)), and X11 programs through Xwayland (with clipboard
+and primary selection shared both ways).
 
 Missing:
 

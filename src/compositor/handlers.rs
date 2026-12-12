@@ -2,6 +2,7 @@
 
 use std::sync::Mutex;
 
+use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::renderer::utils::on_commit_buffer_handler;
 use smithay::desktop::{
     find_popup_root_surface, get_popup_toplevel_coords, layer_map_for_output, PopupKeyboardGrab,
@@ -10,6 +11,7 @@ use smithay::desktop::{
 use smithay::input::pointer::{CursorImageStatus, Focus};
 use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::output::Output;
+use smithay::reexports::calloop::{EventSource, Interest};
 use smithay::reexports::wayland_protocols::xdg::decoration::zv1::server::zxdg_toplevel_decoration_v1::Mode as DecorationMode;
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
@@ -18,14 +20,18 @@ use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
 use smithay::reexports::wayland_server::protocol::wl_output::WlOutput;
 use smithay::reexports::wayland_server::protocol::wl_seat::WlSeat;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use smithay::reexports::wayland_server::{Client, Resource};
+use smithay::reexports::wayland_server::{Client, DisplayHandle, Resource};
 use smithay::utils::{Logical, Point, Rectangle, Serial};
 use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::compositor::{
-    get_parent, is_sync_subsurface, with_states, CompositorClientState, CompositorHandler,
-    CompositorState, SurfaceAttributes,
+    add_blocker, add_pre_commit_hook, get_parent, is_sync_subsurface, with_states, Blocker,
+    BufferAssignment, CompositorClientState, CompositorHandler, CompositorState,
+    SurfaceAttributes, SurfaceData,
 };
-use smithay::wayland::dmabuf::{DmabufHandler, DmabufState, ImportNotifier};
+use smithay::wayland::dmabuf::{get_dmabuf, DmabufHandler, DmabufState, ImportNotifier};
+use smithay::wayland::drm_syncobj::{
+    DrmSyncPoint, DrmSyncobjCachedState, DrmSyncobjHandler, DrmSyncobjState,
+};
 use smithay::wayland::foreign_toplevel_list::{ForeignToplevelListHandler, ForeignToplevelListState};
 use smithay::wayland::fractional_scale::{with_fractional_scale, FractionalScaleHandler};
 use smithay::wayland::output::OutputHandler;
@@ -62,7 +68,7 @@ use smithay::wayland::xdg_activation::{
 };
 use smithay::{
     delegate_compositor, delegate_cursor_shape, delegate_data_control, delegate_data_device,
-    delegate_dmabuf, delegate_foreign_toplevel_list, delegate_fractional_scale,
+    delegate_dmabuf, delegate_drm_syncobj, delegate_foreign_toplevel_list, delegate_fractional_scale,
     delegate_idle_inhibit, delegate_kde_decoration, delegate_idle_notify, delegate_layer_shell, delegate_output,
     delegate_pointer_constraints, delegate_presentation, delegate_primary_selection,
     delegate_relative_pointer, delegate_seat, delegate_session_lock,
@@ -83,6 +89,16 @@ pub struct DmabufGlobal {
 impl CompositorHandler for State {
     fn compositor_state(&mut self) -> &mut CompositorState {
         &mut self.compositor_state
+    }
+
+    /// Hold back a commit that attaches a GPU buffer until the client's GPU
+    /// is done drawing into it, so that no frame is shown half drawn. Clients
+    /// using explicit sync say when that is with an acquire point; for the
+    /// others, the buffer's implicit fences say it, where the driver sets
+    /// them. Without this, Chromium flickered on NVIDIA when it drew on the
+    /// GPU, and not when it drew on the CPU or through Xwayland.
+    fn new_surface(&mut self, surface: &WlSurface) {
+        add_pre_commit_hook::<Self, _>(surface, Self::wait_for_buffer);
     }
 
     fn client_compositor_state<'a>(&self, client: &'a Client) -> &'a CompositorClientState {
@@ -130,6 +146,62 @@ impl CompositorHandler for State {
 }
 
 impl State {
+    /// Pre-commit hook: hold a commit that attaches a GPU buffer until the
+    /// client's GPU is done drawing into it.
+    fn wait_for_buffer(&mut self, _dh: &DisplayHandle, surface: &WlSurface) {
+        let Some(dmabuf) = with_states(surface, pending_dmabuf) else {
+            return;
+        };
+        match with_states(surface, pending_acquire_point) {
+            Some(point) => self.wait_for_acquire_point(surface, &point),
+            None => self.wait_for_fences(surface, &dmabuf),
+        }
+    }
+
+    /// Hold `surface`'s commit until the client signals `point`.
+    fn wait_for_acquire_point(&mut self, surface: &WlSurface, point: &DrmSyncPoint) {
+        if let Ok((blocker, source)) = point.generate_blocker() {
+            self.block_commit_until(surface, blocker, source);
+        }
+    }
+
+    /// Hold `surface`'s commit until `dmabuf`'s implicit fences are signalled.
+    fn wait_for_fences(&mut self, surface: &WlSurface, dmabuf: &Dmabuf) {
+        // Err means the buffer is ready already.
+        if let Ok((blocker, source)) = dmabuf.generate_blocker(Interest::READ) {
+            self.block_commit_until(surface, blocker, source);
+        }
+    }
+
+    /// Hold `surface`'s commit with `blocker` until `source` fires.
+    /// If `source` can't go in the event loop, hold nothing.
+    fn block_commit_until<S>(
+        &mut self,
+        surface: &WlSurface,
+        blocker: impl Blocker + Send + 'static,
+        source: S,
+    ) where
+        S: EventSource<Event = (), Ret = std::io::Result<()>> + 'static,
+    {
+        let Some(client) = surface.client() else {
+            return;
+        };
+        let inserted = self.loop_handle.insert_source(source, move |_, _, state| {
+            state.apply_unblocked_commits(&client);
+            Ok(())
+        });
+        if inserted.is_ok() {
+            add_blocker(surface, blocker);
+        }
+    }
+
+    /// Apply `client`'s commits that no longer wait on a blocker.
+    fn apply_unblocked_commits(&mut self, client: &Client) {
+        let dh = self.display_handle.clone();
+        self.client_compositor_state(client)
+            .blocker_cleared(self, &dh);
+    }
+
     /// A lock surface committed: once it has a buffer and is under the
     /// pointer, give it the pointer. Lockers like lavalock ask for their
     /// wl_pointer only after creating the lock surface, and Smithay doesn't
@@ -212,6 +284,31 @@ impl State {
     }
 }
 
+/// The GPU buffer that `states`' pending commit attaches, if any.
+fn pending_dmabuf(states: &SurfaceData) -> Option<Dmabuf> {
+    match states
+        .cached_state
+        .get::<SurfaceAttributes>()
+        .pending()
+        .buffer
+        .as_ref()?
+    {
+        BufferAssignment::NewBuffer(buffer) => get_dmabuf(buffer).ok().cloned(),
+        BufferAssignment::Removed => None,
+    }
+}
+
+/// The acquire point of `states`' pending commit, if the client uses
+/// explicit sync.
+fn pending_acquire_point(states: &SurfaceData) -> Option<DrmSyncPoint> {
+    states
+        .cached_state
+        .get::<DrmSyncobjCachedState>()
+        .pending()
+        .acquire_point
+        .clone()
+}
+
 impl BufferHandler for State {
     fn buffer_destroyed(&mut self, _buffer: &WlBuffer) {}
 }
@@ -230,7 +327,7 @@ impl DmabufHandler for State {
     fn dmabuf_imported(
         &mut self,
         _global: &smithay::wayland::dmabuf::DmabufGlobal,
-        dmabuf: smithay::backend::allocator::dmabuf::Dmabuf,
+        dmabuf: Dmabuf,
         notifier: ImportNotifier,
     ) {
         if super::backend::Backend::import_dmabuf(self, &dmabuf) {
@@ -1120,7 +1217,14 @@ impl State {
     }
 }
 
+impl DrmSyncobjHandler for State {
+    fn drm_syncobj_state(&mut self) -> Option<&mut DrmSyncobjState> {
+        self.syncobj_state.as_mut()
+    }
+}
+
 delegate_compositor!(State);
+delegate_drm_syncobj!(State);
 delegate_xdg_shell!(State);
 delegate_xdg_decoration!(State);
 delegate_kde_decoration!(State);

@@ -19,6 +19,7 @@
 //! behind canoe's back can be brought back by hand.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use smithay::backend::allocator::dmabuf::Dmabuf;
@@ -43,6 +44,7 @@ use smithay::reexports::input::event::switch::Switch;
 use smithay::reexports::input::{self as libinput, Device, Libinput};
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::utils::DeviceFd;
+use smithay::wayland::drm_syncobj::{supports_syncobj_eventfd, DrmSyncobjState};
 
 use super::{edid, Backend};
 use crate::compositor::output_profiles::{self, Lid};
@@ -244,6 +246,9 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let fd = DrmDeviceFd::new(DeviceFd::from(fd));
     let (drm, drm_notifier) = DrmDevice::new(fd.clone(), true)?;
+
+    init_syncobj(state, &fd);
+
     let gbm = GbmDevice::new(fd)?;
 
     let display = unsafe { EGLDisplay::new(gbm.clone())? };
@@ -364,6 +369,27 @@ pub fn init(state: &mut State) -> Result<(), Box<dyn std::error::Error>> {
     }
     scan_connectors(state);
     Ok(())
+}
+
+/// Offer linux-drm-syncobj (explicit sync) if `fd`'s GPU can wait on
+/// syncobj timeline points. Otherwise `state.syncobj_state` stays `None` and
+/// clients get implicit sync only. `[render] explicit_sync` decides which
+/// programs see the global, so a reload can change it for programs started
+/// after it.
+fn init_syncobj(state: &mut State, fd: &DrmDeviceFd) {
+    if !supports_syncobj_eventfd(fd) {
+        eprintln!(
+            "canoe: the GPU can't wait on syncobj timelines, so clients get implicit sync only"
+        );
+        return;
+    }
+    state.apply_render_config();
+    let offered = state.syncobj_offered.clone();
+    state.syncobj_state = Some(DrmSyncobjState::new_with_filter::<State, _>(
+        &state.display_handle,
+        fd.clone(),
+        move |_| offered.load(Ordering::Relaxed),
+    ));
 }
 
 /// Show canoe's frames on the monitors again, after another session had

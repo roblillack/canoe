@@ -133,6 +133,12 @@
 #accel_profile = "adaptive"
 #accel_speed = 0.0
 
+# Rendering features to turn off, should they cause trouble with a driver or
+# program. A reload applies them to programs started after it. explicit_sync
+# offers linux-drm-syncobj (explicit sync) where the GPU supports it.
+[render]
+#explicit_sync = true
+
 # Key chords that spawn commands. A string value is split on whitespace; use
 # an array if an argument contains spaces. A chord that matches a built-in
 # shortcut overrides it.
