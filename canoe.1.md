@@ -302,6 +302,12 @@ setting with its default comes with Canoe as *contrib/canoe.toml*.
 : Remember and restore output layouts and the primary output (see MULTIPLE
   OUTPUTS). With false, new outputs are lined up left to right. Default: true.
 
+**idle_after** = *seconds*
+: Seconds without input after which Canoe tells **systemd-logind**(8) the
+  session is idle (its IdleHint), which logind's IdleAction acts on. A program
+  holding off idling through idle-inhibit keeps the session busy. 0 never
+  reports the session as idle. Default: 300.
+
 **emulate_sway** = true | false
 : Answer sway's IPC on the socket **SWAYSOCK** names (set for programs Canoe
   launches), telling where outputs and windows are and which is focused, for

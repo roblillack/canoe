@@ -405,6 +405,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     state.apply_sway_emulation();
     state.apply_kwin_emulation();
 
+    // Tell logind when the session is idle, as the session on a seat's
+    // monitors. A canoe in a window or headless is a guest of another
+    // session, unless a test asks it to, with CANOE_LOGIND=1.
+    if args.backend == BackendKind::Udev
+        || std::env::var_os("CANOE_LOGIND").is_some_and(|v| v == "1")
+    {
+        state.start_logind();
+    }
+
     state.run_wm();
     event_loop.run(None, &mut state, |state| {
         if !state.requests.is_empty() {

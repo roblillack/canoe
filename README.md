@@ -402,6 +402,22 @@ When a program like `swaybg` draws your wallpaper, set `desktop_background =
 "transparent"`, as above; see [Desktop and wallpapers](#desktop-and-wallpapers)
 for why.
 
+### Idling
+
+After `idle_after` seconds without input (300 by default), Canoe tells logind
+the session is idle, so `loginctl show-session` reports `IdleHint=yes`, and
+that it is busy again on the next input. While a program holds off idling, as
+video players do, the session stays busy. logind does nothing with the hint
+unless `IdleAction=` is set in logind.conf, e.g. `IdleAction=suspend` to
+suspend once every session has been idle for `IdleActionSec`. `idle_after = 0`
+never reports the session as idle.
+
+```toml
+idle_after = 600
+```
+
+This needs no external tool like `swayidle`.
+
 ### Environment variables
 
 Variables under the `[env]` table are set for every program Canoe launches:

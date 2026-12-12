@@ -15,8 +15,10 @@ pub mod cursor;
 pub mod focus;
 pub mod handlers;
 pub mod icon_tooltip;
+pub mod idle;
 pub mod input;
 pub mod kwin_screenshot;
+pub mod logind;
 pub mod memory;
 pub mod output_profiles;
 pub mod protocol_handlers;
@@ -387,6 +389,8 @@ pub struct State {
     pub single_pixel_buffer_state: SinglePixelBufferState,
     pub idle_notifier_state: IdleNotifierState<State>,
     pub idle_inhibit_state: IdleInhibitManagerState,
+    /// Whether the session is idle, and what keeps it from going idle.
+    pub idle: idle::Idle,
     pub pointer_constraints_state: PointerConstraintsState,
     pub relative_pointer_state: RelativePointerManagerState,
     pub screencopy_state: protocols::screencopy::ScreencopyManagerState,
@@ -485,6 +489,8 @@ pub struct State {
     pub ipc_server: Option<crate::ipc::Server>,
     /// KWin's screenshot interface, while emulated (`emulate_kwin`).
     pub kwin_screenshot: Option<kwin_screenshot::KwinScreenshot>,
+    /// The connection to logind, for a canoe on a seat's monitors.
+    pub logind: Option<logind::Logind>,
     /// sway's IPC socket, while emulated (`emulate_sway`).
     pub sway_ipc: Option<sway_ipc::SwayIpc>,
     /// Looks after `ipc_server`'s connections while there are any.
@@ -581,6 +587,7 @@ impl State {
 
         let mut seat: Seat<State> = seat_state.new_wl_seat(&dh, "seat0");
         let keyboard_config = context.borrow().config.keyboard.clone();
+        let idle = idle::Idle::new(context.borrow().config.idle_after);
         {
             let config = &keyboard_config;
             let added = seat.add_keyboard(
@@ -627,7 +634,7 @@ impl State {
         let theme = context.borrow().config.xcursor_theme_resolved();
         let cursor = cursor::CursorTheme::new(theme.name_or_default(), theme.size_or_default());
 
-        let state = State {
+        let mut state = State {
             display_handle: dh,
             loop_handle,
             loop_signal,
@@ -654,6 +661,7 @@ impl State {
             presentation_state,
             single_pixel_buffer_state,
             idle_notifier_state,
+            idle,
             idle_inhibit_state,
             pointer_constraints_state,
             relative_pointer_state,
@@ -712,6 +720,7 @@ impl State {
             session_lock: None,
             ipc_server: None,
             kwin_screenshot: None,
+            logind: None,
             sway_ipc: None,
             ipc_timer: None,
             trim_timer: None,
@@ -730,6 +739,8 @@ impl State {
             let theme = state.context.borrow().config.xcursor_theme_resolved();
             seat.borrow().set_xcursor_theme(&theme);
         }
+        // Going idle counts from startup, as if there had been input.
+        state.arm_idle_timer();
 
         Ok(state)
     }

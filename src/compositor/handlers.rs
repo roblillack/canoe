@@ -28,8 +28,6 @@ use smithay::wayland::compositor::{
 use smithay::wayland::dmabuf::{DmabufHandler, DmabufState, ImportNotifier};
 use smithay::wayland::foreign_toplevel_list::{ForeignToplevelListHandler, ForeignToplevelListState};
 use smithay::wayland::fractional_scale::{with_fractional_scale, FractionalScaleHandler};
-use smithay::wayland::idle_inhibit::IdleInhibitHandler;
-use smithay::wayland::idle_notify::{IdleNotifierHandler, IdleNotifierState};
 use smithay::wayland::output::OutputHandler;
 use smithay::wayland::pointer_constraints::{with_pointer_constraint, PointerConstraintsHandler};
 use smithay::wayland::selection::data_device::{
@@ -1012,22 +1010,6 @@ impl smithay::wayland::tablet_manager::TabletSeatHandler for State {}
 impl ForeignToplevelListHandler for State {
     fn foreign_toplevel_list_state(&mut self) -> &mut ForeignToplevelListState {
         &mut self.foreign_toplevel_state
-    }
-}
-
-impl IdleNotifierHandler for State {
-    fn idle_notifier_state(&mut self) -> &mut IdleNotifierState<Self> {
-        &mut self.idle_notifier_state
-    }
-}
-
-impl IdleInhibitHandler for State {
-    fn inhibit(&mut self, _surface: WlSurface) {
-        self.idle_notifier_state.set_is_inhibited(true);
-    }
-
-    fn uninhibit(&mut self, _surface: WlSurface) {
-        self.idle_notifier_state.set_is_inhibited(false);
     }
 }
 

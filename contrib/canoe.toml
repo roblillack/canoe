@@ -60,6 +60,12 @@
 # ~/.local/state/canoe/outputs.toml. See "Multiple Outputs" in the README.
 #remember_outputs = true
 
+# Seconds without input (while no program holds off idling, as video players
+# do) after which Canoe tells logind the session is idle: `loginctl
+# show-session` reports it as IdleHint, and logind's IdleAction acts on it.
+# 0 never tells it.
+#idle_after = 300
+
 # Pretend to be sway and KWin for screenshot tools that only work with them
 # (see Screenshots in the README). Changes apply on reload.
 #

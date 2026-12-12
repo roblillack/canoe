@@ -20,6 +20,9 @@ While pre-1.0, the minor version is bumped for breaking changes.
 - Icons for minimized windows in `/etc/xdg/canoe/icons/`, or under another
   directory of `XDG_CONFIG_DIRS`. A user's own icon in
   `$XDG_CONFIG_HOME/canoe/icons/` takes precedence over them.
+- Canoe tells logind when the session is idle (`IdleHint`), after
+  `idle_after` seconds without input (300 by default) while no program holds
+  off idling, so logind's `IdleAction` works. (#127)
 
 ### Changed
 
