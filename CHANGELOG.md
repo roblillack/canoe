@@ -40,6 +40,7 @@ While pre-1.0, the minor version is bumped for breaking changes.
 
 - Super+Alt+Arrow takes the pointer along to the other output, on the same
   spot of the window, or to the middle of the output if it wasn't on it.
+  (#136)
 - Super+H minimizes every window of the focused window's application, not
   only the focused window. Super+M still minimizes just the one. (#131)
 - Canoe reads its configuration from `$XDG_CONFIG_HOME/canoe/canoe.toml`.
