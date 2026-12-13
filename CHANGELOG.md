@@ -41,6 +41,9 @@ While pre-1.0, the minor version is bumped for breaking changes.
 
 ### Changed
 
+- Super+Alt+Arrow takes the pointer along to the other output, on the same
+  spot of the window, or to the middle of the output if it wasn't on it.
+  (#136)
 - Super+H minimizes every window of the focused window's application, not
   only the focused window. Super+M still minimizes just the one. (#131)
 - Canoe reads its configuration from `$XDG_CONFIG_HOME/canoe/canoe.toml`.
@@ -51,6 +54,8 @@ While pre-1.0, the minor version is bumped for breaking changes.
 - Programs drawing on the GPU no longer show half-drawn frames: Canoe waits
   until a buffer is drawn before showing it. On NVIDIA, this takes programs
   using explicit sync. (#118)
+- Super+Right puts a window wider than half the screen at its right edge,
+  rather than at the middle with the rest of it off the screen. (#135)
 - The screen locker gets the pointer as soon as the screen locks, so it can
   hide the cursor, instead of the cursor of the window underneath staying on
   the lock screen until the pointer moves. (#117, #130)
