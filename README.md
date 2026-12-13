@@ -148,7 +148,9 @@ Sending a window to another output with `Super+Alt+Arrow` works the same way.
 `Super+Shift+Arrow` moves to the output in that direction: the window you last
 used there gets the focus, or none if it shows no windows, and the pointer jumps
 to the middle of the output. `Super+Alt+Arrow` sends the focused window to the
-output in that direction. Neither wraps around past the last output.
+output in that direction, and the pointer along: it stays on the same spot of
+the window, or goes to the middle of the output if it wasn't on it. Neither
+wraps around past the last output.
 
 `Super+Tab`, ``Super+` `` and the window menu of the desktop list the windows
 on the output they open on. To list the windows on every output instead, set:

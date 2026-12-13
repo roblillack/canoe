@@ -163,7 +163,8 @@ CONFIGURATION) overrides a shortcut.
 
 **Super+Alt+***Arrow*
 : Send the focused window, or the selected desktop icon, to the output in
-  that direction.
+  that direction. The pointer goes along, on the same spot of the window, or
+  to the middle of the output if it wasn't on the window.
 
 Minimizing the focused window with **Super+Down**, **Super+H** or **Super+M**
 selects its desktop icon for as long as *Super* stays pressed, so
