@@ -48,6 +48,8 @@ While pre-1.0, the minor version is bumped for breaking changes.
 
 ### Fixed
 
+- Super+Right puts a window wider than half the screen at its right edge,
+  rather than at the middle with the rest of it off the screen. (#135)
 - The screen locker gets the pointer as soon as the screen locks, so it can
   hide the cursor, instead of the cursor of the window underneath staying on
   the lock screen until the pointer moves. (#117, #130)
