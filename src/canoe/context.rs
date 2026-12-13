@@ -2339,10 +2339,13 @@ impl Context {
         use super::window::SnapState;
 
         let (ox, oy, ow, oh) = area;
-        let (left, top, right, bottom) = self
+        let ((left, top, right, bottom), (min_width, min_height)) = self
             .windows
             .get(&window_id)
-            .map(|w| self.frame_insets(&w.borrow()))
+            .map(|w| {
+                let w = w.borrow();
+                (self.frame_insets(&w), (w.min_width, w.min_height))
+            })
             .unwrap_or_default();
 
         let left_width = ow / 2;
@@ -2352,12 +2355,17 @@ impl Context {
             SnapState::Right => (ox + left_width, ow - left_width),
         };
 
-        (
-            side_x + left,
-            oy + top,
-            (side_width - left - right).max(1),
-            (oh - top - bottom).max(1),
-        )
+        // A window can't be made smaller than its minimum size. One snapped
+        // to the right still ends at the right edge then, unless that would
+        // push its left edge off the area.
+        let width = (side_width - left - right).max(1).max(min_width);
+        let height = (oh - top - bottom).max(1).max(min_height);
+        let x = match snap {
+            SnapState::Right => (ox + ow - right - width).max(ox + left),
+            _ => side_x + left,
+        };
+
+        (x, oy + top, width, height)
     }
 
     /// How far server-side decorations extend past a window's content on each
@@ -5321,6 +5329,50 @@ mod tests {
         let w = ctx.windows[&10].borrow();
         assert!(w.hidden);
         assert!(w.maximized);
+    }
+
+    #[test]
+    fn a_window_wider_than_half_snaps_flush_to_the_right_edge() {
+        let mut ctx = context_with_outputs(&[(1, 1920, 0, 1920, 1080)]);
+        add_window(&mut ctx, 10, 1, (2000, 100, 1200, 600));
+        {
+            let mut w = ctx.windows[&10].borrow_mut();
+            w.decoration = Some(WindowDecoration::Ssd);
+            w.min_width = 1200;
+        }
+        ctx.focused_window = Some(10);
+        let b = ctx.config.ui.border_width;
+
+        ctx.execute_action(
+            Action::SmartSnapHalf {
+                side: crate::binding::action::SnapSide::Right,
+            },
+            1,
+        );
+        let w = ctx.windows[&10].borrow();
+        assert_eq!(w.x, 1920 + 1920 - b - 1200);
+        assert_eq!(w.proposed_dimensions().0, 1200);
+    }
+
+    #[test]
+    fn a_window_wider_than_the_output_snaps_with_its_left_edge_visible() {
+        let mut ctx = context_with_outputs(&[(1, 1920, 0, 1920, 1080)]);
+        add_window(&mut ctx, 10, 1, (2000, 100, 2400, 600));
+        {
+            let mut w = ctx.windows[&10].borrow_mut();
+            w.decoration = Some(WindowDecoration::Ssd);
+            w.min_width = 2400;
+        }
+        ctx.focused_window = Some(10);
+        let b = ctx.config.ui.border_width;
+
+        ctx.execute_action(
+            Action::SmartSnapHalf {
+                side: crate::binding::action::SnapSide::Right,
+            },
+            1,
+        );
+        assert_eq!(ctx.windows[&10].borrow().x, 1920 + b);
     }
 
     #[test]
