@@ -870,7 +870,7 @@ impl Context {
                 self.focus_output_toward(direction, seat_id);
             }
             Action::SendToOutput { direction } => {
-                self.send_to_output(direction);
+                self.send_to_output(direction, seat_id);
             }
             Action::PointerMove => {
                 self.start_pointer_move(seat_id);
@@ -1154,14 +1154,19 @@ impl Context {
         output_toward(from_rect, &others, direction)
     }
 
-    /// Send focused window to next/previous output
-    fn send_to_output(&mut self, direction: OutputDirection) {
+    /// Send the focused window, or the selected desktop icon, to the output
+    /// next to its own in `direction`, and the pointer along: to the same
+    /// spot on the window if it was on it, else to the output's middle.
+    fn send_to_output(&mut self, direction: OutputDirection, seat_id: SeatId) {
         if let Some(window_id) = self.focused_window {
-            self.send_window_to_output(window_id, direction);
+            let before = self.window_rects(window_id);
+            if let Some((target, after)) = self.send_window_to_output(window_id, direction) {
+                self.carry_pointer(seat_id, target, before.zip(after));
+            }
         } else if let Some(window_id) = self.selected_icon_window() {
             // A selected desktop icon goes along with its window, and stays
             // selected on the other output.
-            if let Some(target) = self.send_window_to_output(window_id, direction) {
+            if let Some((target, _)) = self.send_window_to_output(window_id, direction) {
                 self.current_output = Some(target);
                 self.last_focused_output = Some(target);
                 if !self.select_icon_of_hidden_window(window_id) {
@@ -1169,17 +1174,61 @@ impl Context {
                         self.exit_icon_focus(seat_id);
                     }
                 }
+                self.carry_pointer(seat_id, target, None);
             }
         }
     }
 
+    /// The rectangles a window covers on screen, decorations included and
+    /// not: the whole output for a fullscreen one. None while it's hidden.
+    fn window_rects(&self, window_id: WindowId) -> Option<(OutputRect, OutputRect)> {
+        let w = self.windows.get(&window_id)?.borrow();
+        if w.hidden {
+            return None;
+        }
+        if !matches!(w.fullscreen, super::window::FullscreenState::None) {
+            let rect = output_rect(&w.output.as_ref()?.upgrade()?);
+            return Some((rect, rect));
+        }
+        Some((w.frame_rect(&self.config.ui), (w.x, w.y, w.width, w.height)))
+    }
+
+    /// Move the pointer along with a window sent to `target`: given its
+    /// frame and content before and its content after, to the same spot on
+    /// the frame if it is on it, else to the middle of `target`.
+    fn carry_pointer(
+        &self,
+        seat_id: SeatId,
+        target: OutputId,
+        moved: Option<((OutputRect, OutputRect), OutputRect)>,
+    ) {
+        let Some(seat) = self.seats.get(&seat_id) else {
+            return;
+        };
+        let pointer = {
+            let seat = seat.borrow();
+            (seat.pointer_x, seat.pointer_y)
+        };
+        let spot = moved
+            .and_then(|((frame, content), after)| carried_point(pointer, frame, content, after));
+        let Some((x, y)) = spot.or_else(|| {
+            let (x, y, width, height) = output_rect(self.outputs.get(&target)?);
+            Some((x + width / 2, y + height / 2))
+        }) else {
+            return;
+        };
+        seat.borrow().warp_pointer(x, y);
+    }
+
     /// Move a window to the output next to its own in `direction`, keeping
-    /// its place relative to the output. Returns that output.
+    /// its place relative to the output. Returns that output, and where the
+    /// window's content is now if known: the whole output for a fullscreen
+    /// window.
     fn send_window_to_output(
         &mut self,
         window_id: WindowId,
         direction: OutputDirection,
-    ) -> Option<OutputId> {
+    ) -> Option<(OutputId, Option<OutputRect>)> {
         let current_output_id = self
             .windows
             .get(&window_id)
@@ -1230,22 +1279,26 @@ impl Context {
                 self.arrange_output(current_id);
             }
             self.arrange_output(target_output_id);
-            return Some(target_output_id);
+            let rect = output_rect(self.outputs.get(&target_output_id)?);
+            return Some((target_output_id, Some(rect)));
         }
 
         if old_area.2 <= 0 || old_area.3 <= 0 || new_area.2 <= 0 || new_area.3 <= 0 {
             self.set_window_output(window_id, target_output_id);
-            return Some(target_output_id);
+            return Some((target_output_id, None));
         }
 
-        self.relocate_window(window_id, window_rect, old_area, target_output_id, false);
+        let moved = self.relocate_window(window_id, window_rect, old_area, target_output_id, false);
 
         // Rearrange both outputs
         if let Some(current_id) = self.current_output {
             self.arrange_output(current_id);
         }
         self.arrange_output(target_output_id);
-        Some(target_output_id)
+        Some((
+            target_output_id,
+            Some((moved.x, moved.y, moved.width, moved.height)),
+        ))
     }
 
     pub(crate) fn update_window_output_from_position(&mut self, window_id: WindowId) {
@@ -4627,6 +4680,36 @@ fn output_rect(output: &Rc<RefCell<Output>>) -> OutputRect {
     (o.x, o.y, o.width, o.height)
 }
 
+/// Where a point on a window's `frame` (around its `content`) ends up
+/// once its content has moved to `after`: at the same place relative to
+/// the content, or on the same spot of the decorations, which keep their
+/// size. None if the point is off the frame.
+fn carried_point(
+    (x, y): (i32, i32),
+    frame: OutputRect,
+    content: OutputRect,
+    after: OutputRect,
+) -> Option<(i32, i32)> {
+    let (fx, fy, fw, fh) = frame;
+    if x < fx || x >= fx + fw || y < fy || y >= fy + fh {
+        return None;
+    }
+    // Along one axis: start and length of the content, before and after.
+    let carry = |p: i32, (start, len): (i32, i32), (to, to_len): (i32, i32)| {
+        if p < start {
+            to - (start - p)
+        } else if p >= start + len {
+            to + to_len + (p - start - len)
+        } else {
+            to + ((p - start) as i64 * to_len as i64 / len as i64) as i32
+        }
+    };
+    Some((
+        carry(x, (content.0, content.2), (after.0, after.2)),
+        carry(y, (content.1, content.3), (after.1, after.3)),
+    ))
+}
+
 /// The output to go to from the output at `from` in `direction`, among
 /// `others`.
 ///
@@ -6554,18 +6637,40 @@ mod tests {
         };
 
         // Nothing above or below.
-        ctx.send_to_output(OutputDirection::Up);
+        ctx.send_to_output(OutputDirection::Up, 0);
         assert_eq!(output_of(&ctx, 10), (Some(1), 100));
 
-        ctx.send_to_output(OutputDirection::Right);
+        ctx.send_to_output(OutputDirection::Right, 0);
         assert_eq!(output_of(&ctx, 10), (Some(2), 2020));
 
         // Nothing past the last output.
-        ctx.send_to_output(OutputDirection::Right);
+        ctx.send_to_output(OutputDirection::Right, 0);
         assert_eq!(output_of(&ctx, 10), (Some(2), 2020));
 
-        ctx.send_to_output(OutputDirection::Left);
+        ctx.send_to_output(OutputDirection::Left, 0);
         assert_eq!(output_of(&ctx, 10), (Some(1), 100));
+    }
+
+    #[test]
+    fn a_pointer_on_a_sent_window_keeps_its_place_on_it() {
+        // Content at (100, 130) 800x600 under a 30px titlebar and no border,
+        // moved to the next output and to twice the size.
+        let frame = (100, 100, 800, 630);
+        let content = (100, 130, 800, 600);
+        let after = (2020, 130, 1600, 1200);
+
+        // The middle of the content, and of the titlebar.
+        assert_eq!(
+            carried_point((500, 430), frame, content, after),
+            Some((2820, 730))
+        );
+        assert_eq!(
+            carried_point((500, 115), frame, content, after),
+            Some((2820, 115))
+        );
+        // Off the window.
+        assert_eq!(carried_point((50, 430), frame, content, after), None);
+        assert_eq!(carried_point((900, 430), frame, content, after), None);
     }
 
     #[test]
