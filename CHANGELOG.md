@@ -19,7 +19,7 @@ While pre-1.0, the minor version is bumped for breaking changes.
   configuration of their own.
 - Desktop icons of minimized X11 windows show the icon their program set
   (`_NET_WM_ICON`, or the icon pixmap of `WM_HINTS`), unless there is a user
-  icon for it.
+  icon for it. (#138)
 - Icons for minimized windows in `/etc/xdg/canoe/icons/`, or under another
   directory of `XDG_CONFIG_DIRS`. A user's own icon in
   `$XDG_CONFIG_HOME/canoe/icons/` takes precedence over them.
