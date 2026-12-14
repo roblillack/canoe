@@ -97,12 +97,13 @@ pub struct PickerTheme {
 
 impl PickerTheme {
     pub fn from_ui(ui: &crate::config::UiConfig) -> Self {
+        let (highlight_bg, highlight_text) = ui.accent();
         Self {
             dim: premultiply(0x00000099),
-            highlight_fill: premultiply((ui.menu_highlight_bg & 0xFFFFFF00) | 0x33),
-            highlight_border: opaque(ui.menu_highlight_bg),
-            label_bg: opaque(ui.menu_highlight_bg),
-            label_text: opaque(ui.menu_highlight_text),
+            highlight_fill: premultiply((highlight_bg & 0xFFFFFF00) | 0x33),
+            highlight_border: opaque(highlight_bg),
+            label_bg: opaque(highlight_bg),
+            label_text: opaque(highlight_text),
             banner_bg: opaque(ui.menu_bg),
             banner_text: opaque(ui.menu_text),
             font_name: ui.font_name.clone(),

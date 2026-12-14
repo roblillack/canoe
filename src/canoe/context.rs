@@ -1920,6 +1920,7 @@ impl Context {
                 frame_width,
                 frame_height,
                 border_width,
+                super::titlebar::resize_corner(&self.config.ui),
                 px,
                 py,
             )
@@ -1943,9 +1944,8 @@ impl Context {
             let local_y = py - titlebar_origin_y;
 
             if local_x >= 0 && local_x < width && local_y >= 0 && local_y < titlebar_height {
-                let titlebar_height = super::titlebar::titlebar_height(&self.config.ui);
                 let buttons =
-                    super::titlebar::button_rects(width, titlebar_height, show_min, show_max);
+                    super::titlebar::button_rects(&self.config.ui, width, show_min, show_max);
 
                 let on_button = buttons.close.contains(local_x, local_y)
                     || buttons
@@ -2064,7 +2064,11 @@ impl Context {
         }
         self.focus_stack.retain(|&id| id != window_id);
         let shown = |id: &WindowId| self.windows.get(id).is_some_and(|w| !w.borrow().hidden);
-        let at = self.focus_stack.iter().rposition(shown).map_or(0, |i| i + 1);
+        let at = self
+            .focus_stack
+            .iter()
+            .rposition(shown)
+            .map_or(0, |i| i + 1);
         self.focus_stack.insert(at, window_id);
     }
 
@@ -4115,6 +4119,7 @@ impl Context {
                             frame_width,
                             frame_height,
                             border_width,
+                            super::titlebar::resize_corner(&self.config.ui),
                             px,
                             py,
                         );
@@ -4701,12 +4706,17 @@ fn calculate_resize_edges(window: &Window, px: i32, py: i32) -> u32 {
     edges
 }
 
+/// The edges a press at (`px`, `py`) on the border of the frame at `x`, `y`,
+/// `width`×`height` resizes: the border within `border` of an edge, and
+/// within `corner` of a corner along it, both edges of that corner.
+#[allow(clippy::too_many_arguments)]
 fn calculate_resize_edges_near_border(
     x: i32,
     y: i32,
     width: i32,
     height: i32,
     border: i32,
+    corner: i32,
     px: i32,
     py: i32,
 ) -> u32 {
@@ -4749,6 +4759,22 @@ fn calculate_resize_edges_near_border(
             vert = 2;
         }
         edges |= vert;
+    }
+
+    // Along an edge, near enough to a corner, the other edge comes along.
+    let (horizontal, vertical) = (edges & (4 | 8), edges & (1 | 2));
+    if horizontal != 0 && vertical == 0 {
+        if dist_top <= corner {
+            edges |= 1;
+        } else if dist_bottom <= corner {
+            edges |= 2;
+        }
+    } else if vertical != 0 && horizontal == 0 {
+        if dist_left <= corner {
+            edges |= 4;
+        } else if dist_right <= corner {
+            edges |= 8;
+        }
     }
 
     edges
@@ -5100,6 +5126,26 @@ fn icon_grid_step(current: usize, count: usize, cols: i32, dx: i32, dy: i32) -> 
 mod tests {
     use super::*;
     use crate::canoe::{IconMenuEntry, MenuMark};
+
+    /// A 100×80 frame at the origin with a 5 pixel border.
+    fn edges_at(corner: i32, px: i32, py: i32) -> u32 {
+        calculate_resize_edges_near_border(0, 0, 100, 80, 5, corner, px, py)
+    }
+
+    #[test]
+    fn resize_corners_reach_along_the_edges() {
+        // Only the border's own corners resize diagonally...
+        assert_eq!(edges_at(5, 2, 20), 4);
+        assert_eq!(edges_at(5, 2, 3), 4 | 1);
+        // ...unless the corners reach further, as mwm's handles do.
+        assert_eq!(edges_at(30, 2, 20), 4 | 1);
+        assert_eq!(edges_at(30, 2, 60), 4 | 2);
+        assert_eq!(edges_at(30, 2, 40), 4);
+        assert_eq!(edges_at(30, 80, 78), 2 | 8);
+        assert_eq!(edges_at(30, 50, 78), 2);
+        // Off the border, nothing.
+        assert_eq!(edges_at(30, 20, 20), 0);
+    }
 
     #[test]
     fn icon_grid_steps_up_into_the_rows_above() {

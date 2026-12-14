@@ -56,6 +56,11 @@ While pre-1.0, the minor version is bumped for breaking changes.
   The same effect occurs on the boundaries of one monitor to the next.
   The `edge_resistance` setting controls the resistance distance in pixels.
   Setting it to 0 turns edge resistance off entirely. (#119)
+- A Motif style: `style = "motif"` under `[ui]` draws window frames, menus
+  and desktop icons like the Motif window manager, in bevels shaded from the
+  configured colors, with resize handles in the frames' corners. The style
+  brings its own defaults for the other `[ui]` settings. See Styles in the
+  README.
 
 ### Changed
 
@@ -76,6 +81,8 @@ While pre-1.0, the minor version is bumped for breaking changes.
 - A minimized window moves below all shown windows in the window list and
   Super+Tab, above the windows minimized before it, so switching reaches it
   only after the windows still on screen. (#145)
+- Menus always cast the flat L-shaped shadow, whether window shadows are on
+  or off.
 
 ### Fixed
 

@@ -5,25 +5,61 @@ use super::geometry::Rect;
 use super::render::{ColorGlyphs, Renderer};
 use super::scale::{FractionalSurface, Origin, Scale};
 use super::surface::{Decoration, PixelPool, Region, Surface};
-use crate::config::{TitleAlign, UiConfig};
+use crate::config::{TitleAlign, UiConfig, UiStyle};
 use resvg::{tiny_skia, usvg};
 use smithay::utils::{Buffer, Rectangle};
 
-/// The line between the titlebar and the window's content, in logical
-/// pixels. It is the titlebar's bottom row, so it never covers content.
+/// The win3x style's line between the titlebar and the window's content, in
+/// logical pixels. It is the titlebar's bottom row, so it never covers
+/// content.
 const SEPARATOR_HEIGHT: i32 = 1;
 
 /// Titlebar height in logical pixels: the bar holding the buttons and the
 /// title, and the separator line below it.
 pub fn titlebar_height(ui: &UiConfig) -> i32 {
-    bar_height(ui) + SEPARATOR_HEIGHT
+    bar_height(ui) + separator_height(ui)
 }
 
-/// The bar's height in logical pixels: `0.8·font_size` rounded, doubled plus
-/// one so the bar always has a center row.
+/// The bar's height in logical pixels. Win3x: `0.8·font_size` rounded,
+/// doubled plus one so the bar always has a center row. Motif: a line of
+/// text and two pixels above and below it, as mwm's, whose bevels take one
+/// of them.
 fn bar_height(ui: &UiConfig) -> i32 {
-    let base = (0.8 * ui.font_size).round() as i32;
-    (base * 2 + 1).max(1)
+    match ui.style {
+        UiStyle::Win3x => {
+            let base = (0.8 * ui.font_size).round() as i32;
+            (base * 2 + 1).max(1)
+        }
+        UiStyle::Motif => ((1.2 * ui.font_size).round() as i32 + 4).max(1),
+    }
+}
+
+/// The separator line's height in logical pixels: mwm's gadgets sit right
+/// on the content's sunken edge, without one.
+fn separator_height(ui: &UiConfig) -> i32 {
+    match ui.style {
+        UiStyle::Win3x => SEPARATOR_HEIGHT,
+        UiStyle::Motif => 0,
+    }
+}
+
+/// The gap between the titlebar's buttons, in logical pixels: mwm's sit
+/// right next to each other.
+fn button_gap(ui: &UiConfig) -> i32 {
+    match ui.style {
+        UiStyle::Win3x => BUTTON_GAP,
+        UiStyle::Motif => 0,
+    }
+}
+
+/// How far from a corner the frame resizes in both directions, in logical
+/// pixels along each edge. mwm cuts handles into the frame that reach as far
+/// as the titlebar buttons.
+pub fn resize_corner(ui: &UiConfig) -> i32 {
+    match ui.style {
+        UiStyle::Win3x => ui.border_width,
+        UiStyle::Motif => ui.border_width + bar_height(ui),
+    }
 }
 
 /// Button background color (pressed left edge)
@@ -31,6 +67,10 @@ const BUTTON_BG_PRESSED_LEFT: u32 = 0xA0A0A0FF;
 
 /// The fixed-size frame's outline, in logical pixels.
 const BORDER_OUTER: i32 = 1;
+
+/// The Motif style's fixed-size frame: a raised edge, a pixel of the frame's
+/// color and a sunken one, without resize handles.
+const MOTIF_BORDER_FIXED: i32 = 3;
 
 /// The gap between the minimize and maximize buttons, in logical pixels.
 const BUTTON_GAP: i32 = 1;
@@ -40,24 +80,24 @@ const ICON_MINIMIZE_SVG: &str = include_str!("../../assets/icons/minimize.svg");
 const ICON_MAXIMIZE_SVG: &str = include_str!("../../assets/icons/maximize.svg");
 const ICON_UNMAXIMIZE_SVG: &str = include_str!("../../assets/icons/unmaximize.svg");
 
-struct BaseFrameParams<'a> {
-    ui: &'a UiConfig,
-    is_active: bool,
-    rects: &'a FrameRects,
-    scale: Scale,
-    show_minimize: bool,
-    show_maximize: bool,
-    frame_style: FrameStyle,
+pub(super) struct BaseFrameParams<'a> {
+    pub(super) ui: &'a UiConfig,
+    pub(super) is_active: bool,
+    pub(super) rects: &'a FrameRects,
+    pub(super) scale: Scale,
+    pub(super) show_minimize: bool,
+    pub(super) show_maximize: bool,
+    pub(super) frame_style: FrameStyle,
 }
 
 /// Everything a frame is painted from: the base frame, and the buttons and
 /// title drawn over it.
-struct FramePaint<'a> {
-    base: BaseFrameParams<'a>,
-    title: Option<&'a str>,
-    is_maximized: bool,
-    hovered_button: Option<TitlebarButton>,
-    left_down: bool,
+pub(super) struct FramePaint<'a> {
+    pub(super) base: BaseFrameParams<'a>,
+    pub(super) title: Option<&'a str>,
+    pub(super) is_maximized: bool,
+    pub(super) hovered_button: Option<TitlebarButton>,
+    pub(super) left_down: bool,
     titlebar_height: i32,
     button_size: i32,
     icon_size: i32,
@@ -179,27 +219,30 @@ impl DeviceFrame {
 /// Where the frame's parts land in the buffer, in device pixels: a
 /// [`DeviceFrame`] seen from the decoration surface's corner.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct FrameRects {
+pub(super) struct FrameRects {
     /// The painted frame; transparent outside.
-    outer: Rect,
+    pub(super) outer: Rect,
     /// Inside the border: titlebar and content.
-    inside: Rect,
+    pub(super) inside: Rect,
     /// The bar holding the buttons and the title.
-    titlebar: Rect,
+    pub(super) titlebar: Rect,
     /// The line between the bar and the content.
-    separator: Rect,
+    pub(super) separator: Rect,
     /// The transparent content cut-out.
-    content: Rect,
+    pub(super) content: Rect,
 }
 
 impl FrameRects {
-    /// The frame of a surface whose corner sits at `origin`.
+    /// The frame of a surface whose corner sits at `origin`, with a separator
+    /// line at the titlebar's bottom unless `separator_height` is 0.
+    #[allow(clippy::too_many_arguments)]
     fn new(
         scale: &Scale,
         fit: FrameFit,
         origin: Origin,
         border_width: i32,
         titlebar_height: i32,
+        separator_height: i32,
         content_width: i32,
         content_height: i32,
     ) -> Self {
@@ -216,7 +259,12 @@ impl FrameRects {
         let inside = frame.inside.translate(-dx, -dy);
         // The separator takes the titlebar strip's last rows, a line thick
         // however the strip rounds.
-        let separator = scale.line().min(frame.title_height);
+        let separator = if separator_height > 0 {
+            scale.line()
+        } else {
+            0
+        };
+        let separator = separator.min(frame.title_height);
         let bar = frame.title_height - separator;
         Self {
             outer: frame.outer.translate(-dx, -dy),
@@ -272,8 +320,9 @@ pub enum FrameStyle {
 /// a single 1px outline that sits directly against the content/titlebar;
 /// every other style uses the configured border width.
 pub fn border_width(ui: &UiConfig, frame_style: FrameStyle) -> i32 {
-    match frame_style {
-        FrameStyle::FixedSize => BORDER_OUTER,
+    match (frame_style, ui.style) {
+        (FrameStyle::FixedSize, UiStyle::Win3x) => BORDER_OUTER,
+        (FrameStyle::FixedSize, UiStyle::Motif) => MOTIF_BORDER_FIXED,
         _ => ui.border_width,
     }
 }
@@ -305,8 +354,8 @@ impl IconCache {
 /// The titlebar buttons in logical pixels, relative to the titlebar's
 /// top-left corner. They fill the bar, above the separator.
 pub fn button_rects(
+    ui: &UiConfig,
     content_width: i32,
-    titlebar_height: i32,
     show_minimize: bool,
     show_maximize: bool,
 ) -> TitlebarButtons {
@@ -314,14 +363,14 @@ pub fn button_rects(
         x: 0,
         y: 0,
         width: content_width,
-        height: (titlebar_height - SEPARATOR_HEIGHT).max(0),
+        height: bar_height(ui),
     };
-    layout_buttons(strip, BUTTON_GAP, show_minimize, show_maximize)
+    layout_buttons(strip, button_gap(ui), show_minimize, show_maximize)
 }
 
 /// Square buttons as tall as `strip`: close at the left, maximize and hide
 /// at the right, `gap` apart.
-fn layout_buttons(
+pub(super) fn layout_buttons(
     strip: Rect,
     gap: i32,
     show_minimize: bool,
@@ -370,11 +419,11 @@ fn layout_buttons(
 }
 
 pub fn button_at(
+    ui: &UiConfig,
     content_width: i32,
     border_width: i32,
     local_x: i32,
     local_y: i32,
-    titlebar_height: i32,
     show_minimize: bool,
     show_maximize: bool,
 ) -> Option<TitlebarButton> {
@@ -384,11 +433,11 @@ pub fn button_at(
 
     let rel_x = local_x - border_width;
     let rel_y = local_y - border_width;
-    if rel_x < 0 || rel_y < 0 || rel_x >= content_width || rel_y >= titlebar_height {
+    if rel_x < 0 || rel_y < 0 || rel_x >= content_width || rel_y >= titlebar_height(ui) {
         return None;
     }
 
-    let buttons = button_rects(content_width, titlebar_height, show_minimize, show_maximize);
+    let buttons = button_rects(ui, content_width, show_minimize, show_maximize);
     if buttons.close.contains(rel_x, rel_y) {
         return Some(TitlebarButton::Close);
     }
@@ -538,6 +587,7 @@ impl Titlebar {
             origin,
             border_width,
             titlebar_height,
+            separator_height(ui),
             content_width,
             content_height,
         );
@@ -743,8 +793,12 @@ impl Titlebar {
         let icon_size = scale
             .px(icon_size_for_titlebar(titlebar_height))
             .clamp(1, button_size.max(1));
-        let icons_ready = self.ensure_icon_cache(icon_size);
-        self.ensure_button_cache(ui, button_size, bevel);
+        // The Motif style draws its buttons' glyphs itself.
+        let win3x = ui.style == UiStyle::Win3x;
+        let icons_ready = win3x && self.ensure_icon_cache(icon_size);
+        if win3x {
+            self.ensure_button_cache(ui, button_size, bevel);
+        }
 
         let buffer_width = self.buffer_width;
         let buffer_height = self.buffer_height;
@@ -963,7 +1017,7 @@ impl Titlebar {
 /// between the buttons, whose inner `padding` on either side the text stays
 /// out of. A title that does not fit, or could not be measured, keeps that
 /// area and starts at its left.
-fn center_title(
+pub(super) fn center_title(
     strip: Rect,
     area_x: i32,
     area_width: i32,
@@ -1066,6 +1120,10 @@ fn frame_hole(rects: &FrameRects) -> Option<Rectangle<i32, Buffer>> {
 
 /// Paint a frame with `renderer`, which must start out fully transparent.
 fn paint_frame(renderer: &mut Renderer, paint: &FramePaint<'_>) {
+    if paint.base.ui.style == UiStyle::Motif {
+        super::motif::paint_frame(renderer, paint);
+        return;
+    }
     Titlebar::draw_base_frame(renderer, &paint.base);
 
     let FramePaint {
@@ -1626,11 +1684,24 @@ mod tests {
     /// painted whole, and nothing of it falls into the hole.
     #[test]
     fn frames_paint_the_same_in_pieces() {
-        let ui = UiConfig::default();
+        for style in [UiStyle::Win3x, UiStyle::Motif] {
+            frames_of_style_paint_the_same_in_pieces(&UiConfig::for_style(style));
+        }
+    }
+
+    fn frames_of_style_paint_the_same_in_pieces(ui: &UiConfig) {
         for scale in SCALES.map(Scale::new) {
             let origin = Origin::new(3 - BORDER, 7 - BORDER - TITLE);
-            let rects =
-                FrameRects::new(&scale, FrameFit::Floating, origin, BORDER, TITLE, 300, 160);
+            let rects = FrameRects::new(
+                &scale,
+                FrameFit::Floating,
+                origin,
+                BORDER,
+                TITLE,
+                separator_height(ui),
+                300,
+                160,
+            );
             let (w, h) = (rects.outer.right() + 1, rects.outer.bottom() + 1);
             let button_size = rects.titlebar.height;
             let icon_size = scale
@@ -1648,7 +1719,7 @@ mod tests {
                     for icons in [None, icons.as_ref()] {
                         let paint = FramePaint {
                             base: BaseFrameParams {
-                                ui: &ui,
+                                ui,
                                 is_active,
                                 rects: &rects,
                                 scale,
@@ -1674,7 +1745,8 @@ mod tests {
                         buffer.paint(|r| paint_frame(r, &paint));
                         assert!(
                             buffer.to_vec() == whole,
-                            "scale={} style={frame_style:?} active={is_active} icons={}",
+                            "{:?} scale={} style={frame_style:?} active={is_active} icons={}",
+                            ui.style,
                             scale.factor(),
                             icons.is_some()
                         );
@@ -1692,7 +1764,16 @@ mod tests {
             for x in -8..8 {
                 let origin = Origin::new(x - BORDER, 2 * x - BORDER - TITLE);
                 let device = DeviceFrame::new(&scale, fit, origin, BORDER, TITLE, 100, 80);
-                let rects = FrameRects::new(&scale, fit, origin, BORDER, TITLE, 100, 80);
+                let rects = FrameRects::new(
+                    &scale,
+                    fit,
+                    origin,
+                    BORDER,
+                    TITLE,
+                    SEPARATOR_HEIGHT,
+                    100,
+                    80,
+                );
                 let (dx, dy) = (scale.position(origin.x), scale.position(origin.y));
                 assert_eq!(rects.outer.translate(dx, dy), device.outer);
                 assert_eq!(rects.content.translate(dx, dy), content(&device));
@@ -1715,7 +1796,16 @@ mod tests {
             for fit in [FrameFit::Tiled, FrameFit::Floating] {
                 for x in -8..8 {
                     let origin = Origin::new(x - BORDER, x - BORDER - TITLE);
-                    let rects = FrameRects::new(&scale, fit, origin, BORDER, TITLE, 100, 80);
+                    let rects = FrameRects::new(
+                        &scale,
+                        fit,
+                        origin,
+                        BORDER,
+                        TITLE,
+                        SEPARATOR_HEIGHT,
+                        100,
+                        80,
+                    );
                     let at = format!("{fit:?} at {}, window at {x}", scale.factor());
                     assert_eq!(rects.separator.height, scale.line(), "{at}");
                     assert_eq!(rects.separator.bottom(), rects.content.y, "{at}");
@@ -1730,18 +1820,20 @@ mod tests {
     /// The buttons fill the bar and leave the separator row alone.
     #[test]
     fn buttons_fill_the_bar_above_the_separator() {
-        let buttons = button_rects(300, TITLE, true, true);
-        let bar = TITLE - SEPARATOR_HEIGHT;
+        let ui = UiConfig::default();
+        let buttons = button_rects(&ui, 300, true, true);
+        let title = titlebar_height(&ui);
+        let bar = title - SEPARATOR_HEIGHT;
         for button in [Some(buttons.close), buttons.hide, buttons.maximize] {
             let button = button.unwrap();
             assert_eq!((button.y, button.height, button.width), (0, bar, bar));
         }
         assert_eq!(
-            button_at(300, BORDER, BORDER + 1, BORDER + bar - 1, TITLE, true, true),
+            button_at(&ui, 300, BORDER, BORDER + 1, BORDER + bar - 1, true, true),
             Some(TitlebarButton::Close)
         );
         assert_eq!(
-            button_at(300, BORDER, BORDER + 1, BORDER + bar, TITLE, true, true),
+            button_at(&ui, 300, BORDER, BORDER + 1, BORDER + bar, true, true),
             None
         );
     }
