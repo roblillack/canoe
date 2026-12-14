@@ -287,6 +287,8 @@ impl State {
                     } => {
                         let_root_connect(display_number);
                         state.x11_resources = ResourceWriter::start(display_number);
+                        state.x11_icons =
+                            super::x11_icons::IconReader::start(display_number, &handle);
                         match X11Wm::start_wm(handle.clone(), x11_socket, client.clone()) {
                             Ok(xwm) => state.xwayland_ready(xwm),
                             Err(err) => eprintln!("canoe: failed to manage X11 windows: {err}"),
@@ -410,6 +412,9 @@ impl State {
         );
         self.x11_parent_changed(&x11);
         self.report_size_hints(key);
+        if let Some(icons) = &self.x11_icons {
+            icons.watch(x11.window_id());
+        }
         // What it asked for while it waited, in the order it asked.
         let (requests, rest) = std::mem::take(&mut self.x11_pending_requests)
             .into_iter()
@@ -425,6 +430,9 @@ impl State {
 
     /// Forget an X11 window that was unmapped or destroyed.
     fn forget_x11_window(&mut self, x11: &X11Surface) {
+        if let Some(icons) = &self.x11_icons {
+            icons.forget(x11.window_id());
+        }
         self.x11_pending.retain(|w| !same_window(w, x11));
         self.x11_pending_requests
             .retain(|(w, _)| !same_window(w, x11));
@@ -433,6 +441,18 @@ impl State {
             self.remove_toplevel(&surface);
         }
         self.queue_redraw_all();
+    }
+
+    /// The icon of X11 window `window` was read (`None`: it has none).
+    pub(super) fn x11_icon_read(&mut self, window: u32, icon: Option<canoe::ClientIcon>) {
+        let surface = self
+            .windows
+            .iter()
+            .find(|w| w.x11().is_some_and(|x11| x11.window_id() == window))
+            .map(|w| w.wl_surface().clone());
+        if let Some(surface) = surface {
+            self.toplevel_icon_changed(&surface, icon.map(std::sync::Arc::new));
+        }
     }
 
     fn x11_parent_changed(&mut self, x11: &X11Surface) {
@@ -824,6 +844,7 @@ impl XwmHandler for State {
         self.xwayland_client = None;
         self.x11_settings = None;
         self.x11_resources = None;
+        self.x11_icons = None;
         self.x11_pending.clear();
         self.x11_pending_requests.clear();
         self.x11_unmanaged.clear();
