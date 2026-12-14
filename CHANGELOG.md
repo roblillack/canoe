@@ -12,6 +12,9 @@ While pre-1.0, the minor version is bumped for breaking changes.
 
 ### Added
 
+- `linux-drm-syncobj-v1` (explicit sync) on the `udev` backend, where the GPU
+  supports it. `explicit_sync = false` in the new `[render]` table turns it
+  off. (#118)
 - Super+Alt+H minimizes the windows of every application but the focused
   one. (#131)
 - A system-wide configuration in `/etc/xdg/canoe/canoe.toml`, or under
@@ -51,6 +54,9 @@ While pre-1.0, the minor version is bumped for breaking changes.
 
 ### Fixed
 
+- Programs drawing on the GPU no longer show half-drawn frames: Canoe waits
+  until a buffer is drawn before showing it. On NVIDIA, this takes programs
+  using explicit sync. (#118)
 - Super+Right puts a window wider than half the screen at its right edge,
   rather than at the middle with the rest of it off the screen. (#135)
 - The screen locker gets the pointer as soon as the screen locks, so it can

@@ -316,6 +316,8 @@ pub struct Config {
 
     pub border_color: BorderColor,
     pub ui: UiConfig,
+    /// How Canoe draws and shows what programs draw.
+    pub render: RenderConfig,
 
     pub rules: Vec<Rule>,
     pub hotkeys: Vec<Hotkey>,
@@ -427,6 +429,31 @@ impl PointerConfig {
     }
 }
 
+/// How Canoe draws and shows what programs draw: settings to turn off what
+/// works around driver or program bugs. A reload applies them to programs
+/// started after it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RenderConfig {
+    /// Offer linux-drm-syncobj-v1 (explicit sync) where the GPU supports it.
+    pub explicit_sync: bool,
+}
+
+impl Default for RenderConfig {
+    fn default() -> Self {
+        Self {
+            explicit_sync: true,
+        }
+    }
+}
+
+impl RenderConfig {
+    fn apply(&mut self, file: RenderConfigFile) {
+        if let Some(explicit_sync) = file.explicit_sync {
+            self.explicit_sync = explicit_sync;
+        }
+    }
+}
+
 /// Which keyboard layout to switch to, among those of the keymap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LayoutSwitch {
@@ -486,6 +513,7 @@ impl Default for Config {
 
             border_color: BorderColor::default(),
             ui: UiConfig::default(),
+            render: RenderConfig::default(),
 
             rules: default_rules(),
             hotkeys: Vec::new(),
@@ -684,6 +712,7 @@ struct FileConfig {
     mouse: Option<PointerConfigFile>,
     touchpad: Option<PointerConfigFile>,
     ui: Option<UiConfigFile>,
+    render: Option<RenderConfigFile>,
     rules: Option<Vec<RuleFile>>,
     /// Map of key chord (e.g. `"Super+I"`) to the command it spawns or the
     /// action it takes.
@@ -705,6 +734,11 @@ struct KeyboardConfigFile {
 struct PointerConfigFile {
     accel_profile: Option<AccelProfile>,
     accel_speed: Option<f64>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RenderConfigFile {
+    explicit_sync: Option<bool>,
 }
 
 /// What a hotkey does: a command, or one of the actions below.
@@ -1328,6 +1362,9 @@ impl Config {
         if let Some(ui) = file.ui {
             self.ui.apply(ui);
         }
+        if let Some(render) = file.render {
+            self.render.apply(render);
+        }
         if let Some(rules) = file.rules {
             self.rules = rules_from_file(rules);
         }
@@ -1903,6 +1940,20 @@ mod tests {
         assert!(other.same_keymap(&KeyboardConfig::default()));
         other.layout = Some("de".to_string());
         assert!(!other.same_keymap(&KeyboardConfig::default()));
+    }
+
+    #[test]
+    fn test_render_config() {
+        let parse = |contents: &str| {
+            let mut config = Config::default();
+            config.apply(toml::from_str(contents).expect("parse config"));
+            config.render
+        };
+
+        assert!(parse("").explicit_sync);
+        assert!(parse("[render]\n").explicit_sync);
+        assert!(!parse("[render]\nexplicit_sync = false\n").explicit_sync);
+        assert!(parse("[render]\nexplicit_sync = true\n").explicit_sync);
     }
 
     #[test]

@@ -2,6 +2,8 @@
 //! ...), which arrive over the socket in [`crate::ipc`]. Each one is
 //! answered with what to print, or with what went wrong.
 
+use std::sync::atomic::Ordering;
+
 use super::protocols::primary_output::PrimaryOutputHandler;
 use super::State;
 
@@ -101,7 +103,16 @@ impl State {
         self.apply_display_off_config();
         self.apply_lock_config();
         self.update_x11_settings();
+        self.apply_render_config();
         self.schedule_wm();
+    }
+
+    /// Offer explicit sync to programs started from now on, or stop offering
+    /// it. Programs that already use it keep it: taking the global away
+    /// would disconnect them or leave them waiting on buffers forever.
+    pub fn apply_render_config(&mut self) {
+        let on = self.context.borrow().config.render.explicit_sync;
+        self.syncobj_offered.store(on, Ordering::Relaxed);
     }
 }
 
