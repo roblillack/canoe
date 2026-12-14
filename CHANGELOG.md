@@ -64,7 +64,7 @@ While pre-1.0, the minor version is bumped for breaking changes.
   request being dropped. (#133)
 - X11 programs started iconified (e.g. `xterm -iconic`) start minimized, and
   ones that ask to be restored from their icon are. They can tell when they
-  are minimized (`_NET_WM_STATE_HIDDEN`).
+  are minimized (`_NET_WM_STATE_HIDDEN`). (#137)
 - Only input from devices and virtual keyboards and pointers keeps the
   session from going idle, not Canoe moving the pointer itself, e.g. to
   refocus what is under it when a window closes.
