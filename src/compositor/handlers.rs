@@ -894,11 +894,22 @@ impl XdgActivationHandler for State {
         };
         {
             let mut context = self.context.borrow_mut();
-            if context.windows.get(&id).is_some_and(|w| w.borrow().hidden) {
-                drop(context);
+            let Some((hidden, iconlet)) = context.windows.get(&id).map(|w| {
+                let w = w.borrow();
+                (w.hidden, w.iconlet)
+            }) else {
+                return;
+            };
+            if !hidden {
+                context.focus(id);
+            } else if !iconlet && self.lock_state == LockState::Unlocked {
+                // A minimized window comes back, as from its icon, e.g. when
+                // a single-instance app is started again. Iconlets stay
+                // minimized, and nothing comes up in front of the lock screen.
+                context.activate_window(id);
+            } else {
                 return;
             }
-            context.focus(id);
         }
         self.schedule_wm();
     }
