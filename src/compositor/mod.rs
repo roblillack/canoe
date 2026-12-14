@@ -31,6 +31,7 @@ pub mod taskbar;
 pub mod warp;
 pub mod wm_events;
 pub mod wm_glue;
+pub mod x11_icons;
 pub mod xwayland;
 
 use std::cell::RefCell;
@@ -436,6 +437,8 @@ pub struct State {
     pub x11_settings: Option<xwayland::X11Settings>,
     /// Writes the X resources, once Xwayland is up.
     pub x11_resources: Option<xwayland::ResourceWriter>,
+    /// Reads X11 windows' icons, once Xwayland is ready.
+    pub x11_icons: Option<x11_icons::IconReader>,
 
     pub seat: Seat<State>,
     /// The `[keyboard]` settings the keyboard was last set up with.
@@ -728,6 +731,7 @@ impl State {
             xwayland_client: None,
             x11_settings: None,
             x11_resources: None,
+            x11_icons: None,
             seat,
             keyboard_config,
             context,
