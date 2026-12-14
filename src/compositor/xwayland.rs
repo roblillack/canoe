@@ -18,6 +18,7 @@ use std::sync::mpsc;
 
 use smithay::desktop::Window;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::reexports::x11rb::properties::WmHintsState;
 use smithay::utils::{Logical, Point, Rectangle, Size};
 use smithay::wayland::selection::data_device::{
     clear_data_device_selection, current_data_device_selection_userdata,
@@ -471,6 +472,16 @@ impl State {
         }
     }
 
+    /// Tell the X11 window of `key`, if it is one, that it was minimized
+    /// (`hidden`) or restored, through `_NET_WM_STATE_HIDDEN`, as pagers and
+    /// toolkits look for it. It stays mapped and in `NormalState`: unmapping
+    /// it would take its surface away.
+    pub(super) fn inform_x11_hidden(&self, key: crate::wm::WindowKey, hidden: bool) {
+        if let Some(x11) = self.window_by_key(key).and_then(|w| w.x11()) {
+            let _ = x11.set_suspended(hidden);
+        }
+    }
+
     /// Give X11 windows the position and size the window manager wants for
     /// them. X11 windows are placed in the same coordinates as everything
     /// else, so their menus open in the right place.
@@ -578,6 +589,16 @@ impl XwmHandler for State {
             return;
         }
         self.x11_pending.push(window.clone());
+        // Started iconified (`xterm -iconic`), it is minimized once managed,
+        // unless it asks to be restored first.
+        let iconic = window
+            .hints()
+            .and_then(|hints| hints.initial_state)
+            .is_some_and(|state| matches!(state, WmHintsState::Iconic));
+        if iconic {
+            self.x11_pending_requests
+                .push((window.clone(), canoe::WindowEvent::Minimize));
+        }
         if window.wl_surface().is_some() {
             self.manage_x11_window(window);
         }
@@ -700,6 +721,22 @@ impl XwmHandler for State {
 
     fn minimize_request(&mut self, _xwm: XwmId, window: X11Surface) {
         self.x11_window_request(&window, canoe::WindowEvent::Minimize);
+    }
+
+    fn unminimize_request(&mut self, _xwm: XwmId, window: X11Surface) {
+        // Not managed yet: it won't be minimized after all.
+        self.x11_pending_requests.retain(|(w, event)| {
+            !same_window(w, &window) || !matches!(event, canoe::WindowEvent::Minimize)
+        });
+        let Some((id, hidden)) = self.window_for_x11(&window).map(|w| (w.id, w.hidden)) else {
+            return;
+        };
+        // As from a taskbar: nothing comes up in front of the lock screen.
+        if !hidden || self.lock_state != super::LockState::Unlocked {
+            return;
+        }
+        self.context.borrow_mut().activate_window(id);
+        self.schedule_wm();
     }
 
     fn resize_request(&mut self, _xwm: XwmId, window: X11Surface, _button: u32, edge: ResizeEdge) {

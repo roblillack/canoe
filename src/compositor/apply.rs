@@ -94,11 +94,13 @@ impl State {
                 if let Some(window) = self.window_by_key_mut(key) {
                     window.hidden = true;
                 }
+                self.inform_x11_hidden(key, true);
             }
             Request::Show(key) => {
                 if let Some(window) = self.window_by_key_mut(key) {
                     window.hidden = false;
                 }
+                self.inform_x11_hidden(key, false);
             }
             Request::Close(key) => {
                 if let Some(window) = self.window_by_key(key) {
