@@ -1,4 +1,6 @@
-//! Rectangles in logical or device pixels
+//! Rectangles, and the spans they cover, in logical or device pixels
+
+use crate::wm::Edges;
 
 /// A rectangle: where it starts, and its size.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -26,6 +28,22 @@ impl Rect {
         self.y + self.height
     }
 
+    /// The columns the rect covers, from its left edge to its right.
+    pub fn columns(&self) -> Span {
+        Span {
+            start: self.x,
+            end: self.right(),
+        }
+    }
+
+    /// The rows the rect covers, from its top edge to its bottom.
+    pub fn rows(&self) -> Span {
+        Span {
+            start: self.y,
+            end: self.bottom(),
+        }
+    }
+
     /// The rect from (`x0`, `y0`) up to, not including, (`x1`, `y1`).
     pub fn from_edges(x0: i32, y0: i32, x1: i32, y1: i32) -> Rect {
         Rect {
@@ -45,6 +63,28 @@ impl Rect {
         }
     }
 
+    /// Grown by `(left, top, right, bottom)`, a distance for each side.
+    pub fn grow_by(&self, (left, top, right, bottom): (i32, i32, i32, i32)) -> Rect {
+        Rect::from_edges(
+            self.x - left,
+            self.y - top,
+            self.right() + right,
+            self.bottom() + bottom,
+        )
+    }
+
+    /// This rect, with each edge in `edges` moved by `(dx, dy)`: its left
+    /// and right edges by `dx`, and its top and bottom edges by `dy`.
+    pub fn drag(&self, edges: Edges, (dx, dy): (i32, i32)) -> Rect {
+        let moved = |edge, at, d| if edges.contains(edge) { at + d } else { at };
+        Rect::from_edges(
+            moved(Edges::Left, self.x, dx),
+            moved(Edges::Top, self.y, dy),
+            moved(Edges::Right, self.right(), dx),
+            moved(Edges::Bottom, self.bottom(), dy),
+        )
+    }
+
     /// Shrunk by `n` on every side; grown for a negative `n`.
     pub fn inset(&self, n: i32) -> Rect {
         Rect {
@@ -53,5 +93,82 @@ impl Rect {
             width: (self.width - 2 * n).max(0),
             height: (self.height - 2 * n).max(0),
         }
+    }
+}
+
+/// A stretch of one axis, from `start` up to, not including, `end`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Span {
+    pub start: i32,
+    pub end: i32,
+}
+
+impl Span {
+    /// Whether the two spans share some of the axis. Touching isn't enough.
+    pub fn overlaps(&self, other: &Span) -> bool {
+        self.start < other.end && other.start < self.end
+    }
+}
+
+impl From<(i32, i32, i32, i32)> for Rect {
+    /// The rect `(x, y, width, height)`.
+    fn from((x, y, width, height): (i32, i32, i32, i32)) -> Self {
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grow_by_moves_each_side_by_its_own_distance() {
+        let rect = Rect::from((100, 200, 400, 300));
+        assert_eq!(rect.grow_by((2, 24, 2, 2)), Rect::from((98, 176, 404, 326)));
+    }
+
+    #[test]
+    fn columns_and_rows_are_the_spans_a_rect_covers() {
+        let rect = Rect::from((100, 200, 400, 300));
+        assert_eq!(
+            rect.columns(),
+            Span {
+                start: 100,
+                end: 500
+            }
+        );
+        assert_eq!(
+            rect.rows(),
+            Span {
+                start: 200,
+                end: 500
+            }
+        );
+    }
+
+    #[test]
+    fn spans_overlap_when_they_share_some_of_the_axis() {
+        let span = |start, end| Span { start, end };
+        assert!(span(0, 10).overlaps(&span(9, 20)));
+        assert!(span(0, 30).overlaps(&span(10, 20)));
+        assert!(!span(0, 10).overlaps(&span(10, 20)));
+        assert!(!span(10, 20).overlaps(&span(0, 10)));
+    }
+
+    #[test]
+    fn drag_moves_only_the_given_edges() {
+        let rect = Rect::from((100, 200, 400, 300));
+        let dragged = |edges| rect.drag(edges, (10, -20));
+        assert_eq!(dragged(Edges::all()), Rect::from((110, 180, 400, 300)));
+        assert_eq!(dragged(Edges::Right), Rect::from((100, 200, 410, 300)));
+        assert_eq!(
+            dragged(Edges::Top | Edges::Left),
+            Rect::from((110, 180, 390, 320))
+        );
     }
 }
