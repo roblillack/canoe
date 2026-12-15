@@ -63,9 +63,6 @@ use smithay::wayland::shell::xdg::{
     PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
 };
 use smithay::wayland::shm::{ShmHandler, ShmState};
-use smithay::wayland::xdg_activation::{
-    XdgActivationHandler, XdgActivationState, XdgActivationToken, XdgActivationTokenData,
-};
 use smithay::{
     delegate_compositor, delegate_cursor_shape, delegate_data_control, delegate_data_device,
     delegate_dmabuf, delegate_drm_syncobj, delegate_foreign_toplevel_list, delegate_fractional_scale,
@@ -962,53 +959,6 @@ impl FractionalScaleHandler for State {
                 fractional.set_preferred_scale(scale);
             });
         });
-    }
-}
-
-impl XdgActivationHandler for State {
-    fn activation_state(&mut self) -> &mut XdgActivationState {
-        &mut self.xdg_activation_state
-    }
-
-    fn token_created(&mut self, _token: XdgActivationToken, _data: XdgActivationTokenData) -> bool {
-        true
-    }
-
-    fn request_activation(
-        &mut self,
-        _token: XdgActivationToken,
-        token_data: XdgActivationTokenData,
-        surface: WlSurface,
-    ) {
-        // Only honour fresh tokens, as a click on a notification or launcher
-        // gives; River leaves activation to the window manager, which focuses
-        // windows it is asked to focus in its manage sequence.
-        if token_data.timestamp.elapsed().as_secs() >= 10 {
-            return;
-        }
-        let Some(id) = self.window_for_surface(&surface).map(|w| w.id) else {
-            return;
-        };
-        {
-            let mut context = self.context.borrow_mut();
-            let Some((hidden, iconlet)) = context.windows.get(&id).map(|w| {
-                let w = w.borrow();
-                (w.hidden, w.iconlet)
-            }) else {
-                return;
-            };
-            if !hidden {
-                context.focus(id);
-            } else if !iconlet && self.lock_state == LockState::Unlocked {
-                // A minimized window comes back, as from its icon, e.g. when
-                // a single-instance app is started again. Iconlets stay
-                // minimized, and nothing comes up in front of the lock screen.
-                context.activate_window(id);
-            } else {
-                return;
-            }
-        }
-        self.schedule_wm();
     }
 }
 

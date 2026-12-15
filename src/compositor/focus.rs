@@ -96,6 +96,9 @@ impl KeyboardTarget<State> for KeyboardFocus {
         serial: Serial,
         time: u32,
     ) {
+        if state == KeyState::Pressed {
+            data.note_user_input(self.surface());
+        }
         match self {
             KeyboardFocus::Surface(surface) => {
                 KeyboardTarget::key(surface, seat, data, key, state, serial, time)
