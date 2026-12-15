@@ -32,6 +32,7 @@ pub mod taskbar;
 pub mod warp;
 pub mod wm_events;
 pub mod wm_glue;
+pub mod x11_attention;
 pub mod x11_icons;
 pub mod xwayland;
 
@@ -494,6 +495,8 @@ pub struct State {
     /// activation tokens the user asked for from the rest.
     pub recent_input:
         HashMap<smithay::reexports::wayland_server::backend::ClientId, Instant>,
+    /// X11 windows whose `WM_HINTS` have the urgency hint set.
+    pub x11_urgent_hints: std::collections::HashSet<u32>,
     /// Wakes up to blink urgent windows.
     pub urgent_blink: Option<smithay::reexports::calloop::RegistrationToken>,
     /// The toplevel whose icon its client was told is selected
@@ -777,6 +780,7 @@ impl State {
             icon_tooltip_hover: None,
             icon_tooltip_serial: 0,
             recent_input: HashMap::new(),
+            x11_urgent_hints: Default::default(),
             urgent_blink: None,
             selected_icon: None,
             wm_cursor: Some(CursorShape::Default),

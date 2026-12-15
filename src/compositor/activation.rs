@@ -64,7 +64,7 @@ impl State {
 
     /// The program of window `id` wants attention: its titlebar blinks,
     /// and its desktop icon while minimized, until the user focuses it.
-    fn mark_urgent(&mut self, id: canoe::WindowId) {
+    pub(super) fn mark_urgent(&mut self, id: canoe::WindowId) {
         {
             let context = self.context.borrow();
             if context.focused_window == Some(id) {
@@ -78,6 +78,26 @@ impl State {
                 return;
             }
             w.urgent_since = Some(Instant::now());
+            if w.hidden {
+                drop(w);
+                context.mark_all_desktops_dirty();
+            }
+        }
+        self.schedule_urgent_blink();
+        self.schedule_wm();
+    }
+
+    /// The program of window `id` no longer wants attention.
+    pub(super) fn clear_urgent(&mut self, id: canoe::WindowId) {
+        {
+            let context = self.context.borrow();
+            let Some(window) = context.windows.get(&id) else {
+                return;
+            };
+            let mut w = window.borrow_mut();
+            if w.urgent_since.take().is_none() {
+                return;
+            }
             if w.hidden {
                 drop(w);
                 context.mark_all_desktops_dirty();

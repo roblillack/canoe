@@ -289,6 +289,7 @@ impl State {
                         state.x11_resources = ResourceWriter::start(display_number);
                         state.x11_icons =
                             super::x11_icons::IconReader::start(display_number, &handle);
+                        super::x11_attention::start(display_number, &handle);
                         match X11Wm::start_wm(handle.clone(), x11_socket, client.clone()) {
                             Ok(xwm) => state.xwayland_ready(xwm),
                             Err(err) => eprintln!("canoe: failed to manage X11 windows: {err}"),
@@ -415,6 +416,11 @@ impl State {
         if let Some(icons) = &self.x11_icons {
             icons.watch(x11.window_id());
         }
+        // An urgency hint it starts with goes unnoticed: a new window gets
+        // the focus anyway.
+        if x11.hints().is_some_and(|hints| hints.urgent) {
+            self.x11_urgent_hints.insert(x11.window_id());
+        }
         // What it asked for while it waited, in the order it asked.
         let (requests, rest) = std::mem::take(&mut self.x11_pending_requests)
             .into_iter()
@@ -433,6 +439,7 @@ impl State {
         if let Some(icons) = &self.x11_icons {
             icons.forget(x11.window_id());
         }
+        self.x11_urgent_hints.remove(&x11.window_id());
         self.x11_pending.retain(|w| !same_window(w, x11));
         self.x11_pending_requests
             .retain(|(w, _)| !same_window(w, x11));
@@ -452,6 +459,65 @@ impl State {
             .map(|w| w.wl_surface().clone());
         if let Some(surface) = surface {
             self.toplevel_icon_changed(&surface, icon.map(std::sync::Arc::new));
+        }
+    }
+
+    /// GTK and Qt programs ask for attention with the urgency hint of
+    /// `WM_HINTS`. The hint is the program's to clear, so one that leaves
+    /// it set once its window was focused asks again by setting
+    /// `WM_HINTS` anew: any change with the hint set makes a window blink
+    /// that doesn't already.
+    fn x11_urgency_hint_changed(&mut self, x11: &X11Surface) {
+        let urgent = x11.hints().is_some_and(|hints| hints.urgent);
+        let was_urgent = if urgent {
+            !self.x11_urgent_hints.insert(x11.window_id())
+        } else {
+            self.x11_urgent_hints.remove(&x11.window_id())
+        };
+        let Some(id) = self.window_for_x11(x11).map(|w| w.id) else {
+            return;
+        };
+        if urgent {
+            let blinking = self
+                .context
+                .borrow()
+                .windows
+                .get(&id)
+                .is_some_and(|w| w.borrow().urgent_since.is_some());
+            if !blinking {
+                self.mark_urgent(id);
+            }
+        } else if was_urgent {
+            self.clear_urgent(id);
+        }
+    }
+
+    /// An X11 program asked to add, remove or toggle
+    /// `_NET_WM_STATE_DEMANDS_ATTENTION` on its window `window`.
+    pub(super) fn x11_demands_attention(
+        &mut self,
+        window: u32,
+        action: super::x11_attention::StateAction,
+    ) {
+        use super::x11_attention::StateAction;
+        let Some(id) = self
+            .windows
+            .iter()
+            .find(|w| w.x11().is_some_and(|x11| x11.window_id() == window))
+            .map(|w| w.id)
+        else {
+            return;
+        };
+        let urgent = self
+            .context
+            .borrow()
+            .windows
+            .get(&id)
+            .is_some_and(|w| w.borrow().urgent_since.is_some());
+        match action {
+            StateAction::Add => self.mark_urgent(id),
+            StateAction::Toggle if !urgent => self.mark_urgent(id),
+            StateAction::Remove | StateAction::Toggle => self.clear_urgent(id),
         }
     }
 
@@ -718,6 +784,7 @@ impl XwmHandler for State {
                 }
             }
             WmWindowProperty::TransientFor => self.x11_parent_changed(&window),
+            WmWindowProperty::Hints => self.x11_urgency_hint_changed(&window),
             WmWindowProperty::MotifHints => self.x11_decoration_changed(&window),
             _ => {}
         }
