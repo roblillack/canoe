@@ -6,7 +6,9 @@
 //! window, or attach it to a window another client exported. With
 //! xdg-toplevel-icon it sets its window's icon, and can change it later.
 //! With canoe's xx-iconlet-v1 it draws that icon with a surface of its own,
-//! declares the window an iconlet and reports where its icon is.
+//! declares the window an iconlet and reports where its icon is. With
+//! xdg-activation it asks for its window to be activated, as a messenger
+//! does, or hands out tokens for clicks, as a launcher does.
 
 use std::io::Write as _;
 use std::os::fd::AsFd;
@@ -30,6 +32,10 @@ use wayland_client::protocol::{
 use wayland_client::{delegate_noop, Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum};
 use wayland_protocols::wp::idle_inhibit::zv1::client::{
     zwp_idle_inhibit_manager_v1::ZwpIdleInhibitManagerV1, zwp_idle_inhibitor_v1::ZwpIdleInhibitorV1,
+};
+use wayland_protocols::xdg::activation::v1::client::{
+    xdg_activation_token_v1::{self, XdgActivationTokenV1},
+    xdg_activation_v1::XdgActivationV1,
 };
 use wayland_protocols::xdg::decoration::zv1::client::{
     zxdg_decoration_manager_v1::ZxdgDecorationManagerV1,
@@ -97,8 +103,18 @@ Toplevel (default):
   --min WxH / --max WxH  size limits; --fixed WxH sets size, min and max
   --decoration MODE      none (default: no decoration object), csd, ssd, or
                          unset (create the object, never call set_mode)
-  --request fullscreen|maximize   request a state after the first configure
+  --request fullscreen|maximize|activate
+                         request a state after the first configure, or ask
+                         for the window to be activated (xdg-activation),
+                         with a token of its own or one from
+                         --activation-token-file
   --request-delay MS     delay before that request (default 0)
+  --activation-token-file FILE
+                         for --request activate: wait for FILE and use the
+                         token in it, as a running instance uses the one a
+                         second start of the program passes on
+  --token-on-click FILE  on each button press, get an activation token for
+                         that click and write it to FILE, as a launcher does
   --idle-inhibit MS      hold off idling (idle-inhibit) from MS after the
                          first configure, until exiting
 
@@ -154,7 +170,7 @@ Output: configure: WxH states=[...] | decoration: client_side|server_side |
   layer configure: WxH | pointer enter X Y | pointer leave |
   pointer button BTN pressed|released X Y | keyboard enter | keyboard leave |
   key SYM pressed|released | closed | exported: HANDLE | import destroyed |
-  icon: ICON | title: T";
+  icon: ICON | title: T | activation token written | activate requested";
 
 // ---------------------------------------------------------------------------
 // Options
@@ -183,6 +199,8 @@ struct Options {
     deco: Deco,
     request: Option<String>,
     request_delay: u64,
+    activation_token_file: Option<String>,
+    token_on_click: Option<String>,
     parent: Option<WinSpec>,
     dialog: Option<WinSpec>,
     layer: Option<zwlr_layer_shell_v1::Layer>,
@@ -278,6 +296,8 @@ fn parse_args() -> Result<Options> {
         deco: Deco::None,
         request: None,
         request_delay: 0,
+        activation_token_file: None,
+        token_on_click: None,
         parent: None,
         dialog: None,
         layer: None,
@@ -344,6 +364,8 @@ fn parse_args() -> Result<Options> {
             "--decoration",
             "--request",
             "--request-delay",
+            "--activation-token-file",
+            "--token-on-click",
             "--parent-app-id",
             "--parent-title",
             "--parent-size",
@@ -396,9 +418,15 @@ fn parse_args() -> Result<Options> {
                 }
             }
             "--request" => match val.as_str() {
-                "fullscreen" | "maximize" => o.request = Some(val),
-                _ => return Err(format!("--request: fullscreen|maximize, got {val:?}")),
+                "fullscreen" | "maximize" | "activate" => o.request = Some(val),
+                _ => {
+                    return Err(format!(
+                        "--request: fullscreen|maximize|activate, got {val:?}"
+                    ))
+                }
             },
+            "--activation-token-file" => o.activation_token_file = Some(val),
+            "--token-on-click" => o.token_on_click = Some(val),
             "--request-delay" => {
                 o.request_delay = val.parse().map_err(|_| format!("bad delay {val:?}"))?
             }
@@ -616,9 +644,23 @@ struct State {
     keyboard_win: Option<usize>,
     xkb_ctx: xkb::Context,
     xkb_state: Option<xkb::State>,
+    seat: Option<WlSeat>,
+    activation: Option<XdgActivationV1>,
+    /// Where to write a token for each button press.
+    token_on_click: Option<String>,
 }
 
 impl State {
+    fn activate(&self, idx: usize, token: String) {
+        let (Some(activation), Some(w)) = (&self.activation, self.windows.get(idx)) else {
+            return;
+        };
+        if w.alive {
+            activation.activate(token, &w.surface);
+            self.say(Some(idx), format_args!("activate requested"));
+        }
+    }
+
     fn say(&self, win: Option<usize>, msg: std::fmt::Arguments) {
         let label = win.and_then(|i| self.windows.get(i)).and_then(|w| w.label);
         let mut out = std::io::stdout().lock();
@@ -1085,7 +1127,7 @@ impl Dispatch<WlPointer, ()> for State {
         event: wl_pointer::Event,
         _: &(),
         _: &Connection,
-        _: &QueueHandle<Self>,
+        qh: &QueueHandle<Self>,
     ) {
         match event {
             wl_pointer::Event::Enter {
@@ -1113,9 +1155,26 @@ impl Dispatch<WlPointer, ()> for State {
                 state.pointer_pos = (surface_x, surface_y);
             }
             wl_pointer::Event::Button {
-                button, state: bs, ..
+                serial,
+                button,
+                state: bs,
+                ..
             } => {
                 let pressed = matches!(bs, WEnum::Value(wl_pointer::ButtonState::Pressed));
+                if let (true, Some(path), Some(activation), Some(seat)) = (
+                    pressed,
+                    &state.token_on_click,
+                    &state.activation,
+                    &state.seat,
+                ) {
+                    let token =
+                        activation.get_activation_token(qh, TokenUse::WriteTo(path.clone()));
+                    token.set_serial(serial, seat);
+                    if let Some(w) = state.pointer_win.and_then(|i| state.windows.get(i)) {
+                        token.set_surface(&w.surface);
+                    }
+                    token.commit();
+                }
                 let (x, y) = state.pointer_pos;
                 state.say(
                     state.pointer_win,
@@ -1220,6 +1279,41 @@ delegate_noop!(State: ZwpIdleInhibitManagerV1);
 delegate_noop!(State: ZwpIdleInhibitorV1);
 delegate_noop!(State: XxIconletManagerV1);
 delegate_noop!(State: XxIconMenuV1);
+delegate_noop!(State: XdgActivationV1);
+
+/// What an activation token is for, once the compositor sends it.
+enum TokenUse {
+    /// Activate this window with it.
+    Activate(usize),
+    /// Write it to this file, for another program.
+    WriteTo(String),
+}
+
+impl Dispatch<XdgActivationTokenV1, TokenUse> for State {
+    fn event(
+        state: &mut Self,
+        token: &XdgActivationTokenV1,
+        event: xdg_activation_token_v1::Event,
+        what: &TokenUse,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let xdg_activation_token_v1::Event::Done { token: value } = event else {
+            return;
+        };
+        token.destroy();
+        match what {
+            TokenUse::Activate(idx) => state.activate(*idx, value),
+            TokenUse::WriteTo(path) => {
+                // Written whole, then renamed, so no reader sees half of it.
+                let tmp = format!("{path}.tmp");
+                if std::fs::write(&tmp, &value).is_ok() && std::fs::rename(&tmp, path).is_ok() {
+                    state.say(None, format_args!("activation token written"));
+                }
+            }
+        }
+    }
+}
 
 impl Dispatch<XxIconicToplevelV1, ()> for State {
     fn event(
@@ -1547,7 +1641,13 @@ fn run(opts: Options) -> Result<()> {
     let compositor: WlCompositor = bind(&globals, &qh, 4..=6)?;
     let shm: WlShm = bind(&globals, &qh, 1..=1)?;
     // The seat is optional: without one the client simply gets no input.
-    let _seat: Option<WlSeat> = globals.bind(&qh, 3..=7, ()).ok();
+    let seat: Option<WlSeat> = globals.bind(&qh, 3..=7, ()).ok();
+    let activation: Option<XdgActivationV1> = globals.bind(&qh, 1..=1, ()).ok();
+    if (opts.request.as_deref() == Some("activate") || opts.token_on_click.is_some())
+        && activation.is_none()
+    {
+        return Err("compositor does not support xdg_activation_v1".into());
+    }
 
     let mut state = State {
         shm,
@@ -1562,6 +1662,9 @@ fn run(opts: Options) -> Result<()> {
         keyboard_win: None,
         xkb_ctx: xkb::Context::new(xkb::CONTEXT_NO_FLAGS),
         xkb_state: None,
+        seat,
+        activation,
+        token_on_click: opts.token_on_click.clone(),
     };
     let output_globals: Vec<(u32, u32)> = globals.contents().with_list(|list| {
         list.iter()
@@ -1775,6 +1878,34 @@ fn run(opts: Options) -> Result<()> {
         if let (Some(req), Some(t0)) = (&request, main_configured_at) {
             let due = t0 + Duration::from_millis(opts.request_delay);
             let now = Instant::now();
+            if now >= due && req == "activate" {
+                match &opts.activation_token_file {
+                    Some(path) => match std::fs::read_to_string(path) {
+                        Ok(token) => {
+                            let _ = std::fs::remove_file(path);
+                            app.state.activate(main_idx, token.trim().to_string());
+                        }
+                        Err(_) => {
+                            // Not there yet: look again shortly.
+                            app.dispatch_timeout(Some(Duration::from_millis(50)))?;
+                            continue;
+                        }
+                    },
+                    None => {
+                        // A token of its own, with no input event: what a
+                        // program does when a message comes in.
+                        if let Some(activation) = &app.state.activation {
+                            let w = &app.state.windows[main_idx];
+                            let token = activation
+                                .get_activation_token(&app.qh, TokenUse::Activate(main_idx));
+                            token.set_surface(&w.surface);
+                            token.commit();
+                        }
+                    }
+                }
+                request = None;
+                continue;
+            }
             if now >= due {
                 let w = &app.state.windows[main_idx];
                 if let (true, Role::Toplevel { top, .. }) = (w.alive, &w.role) {

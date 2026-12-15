@@ -1,0 +1,26 @@
+# A program asking for its own window to be activated, as a messenger does
+# on a new message, doesn't bring it up: its desktop icon blinks and then
+# stays lit, and a visible window keeps behind the focused one. A token
+# from a click in a launcher, passed on to a running instance as a
+# single-instance program started again does, restores a minimized window.
+spawn exec $WLTEST --app-id messenger --title Messenger --size 300x200 --decoration ssd --request activate --request-delay 1500 >$OUT/messenger.log
+wait-toplevel messenger 4000
+run $WLTOPLEVEL minimize Messenger
+sleep 6500
+toplevels 01-messenger-minimized
+shot 02-icon-lit
+spawn exec $WLTEST --app-id chat --title Chat --size 500x400 --decoration ssd --request activate --request-delay 1500 >$OUT/chat.log
+wait-toplevel chat 4000
+spawn exec $WLTEST --app-id front --title Front --size 300x200 --decoration ssd
+wait-toplevel front 4000
+sleep 2000
+toplevels 03-chat-behind
+spawn exec $WLTEST --app-id vault --title Vault --size 300x200 --decoration ssd --request activate --activation-token-file $OUT/token >$OUT/vault.log
+wait-toplevel vault 4000
+run $WLTOPLEVEL minimize Vault
+# The launcher takes the keyboard in a corner, as fuzzel does.
+spawn exec $WLTEST --layer overlay --anchor top,left --size 200x150 --keyboard exclusive --token-on-click $OUT/token >$OUT/launcher.log
+sleep 500
+move 100 75; btn click left
+sleep 1000
+toplevels 04-vault-restored

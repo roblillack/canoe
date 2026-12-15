@@ -53,6 +53,11 @@ While pre-1.0, the minor version is bumped for breaking changes.
   only the focused window. Super+M still minimizes just the one. (#131)
 - Canoe reads its configuration from `$XDG_CONFIG_HOME/canoe/canoe.toml`.
   Without `XDG_CONFIG_HOME` that is still `~/.config/canoe/canoe.toml`.
+- A program asking for its window to be activated, as messengers do on new
+  messages, only brings it up when the user asked: started it from a key
+  binding or a launcher like fuzzel, or clicked a notification. Otherwise
+  its titlebar blinks, and so does its desktop icon, which then stays lit
+  until the window is focused.
 
 ### Fixed
 

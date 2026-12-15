@@ -10,6 +10,13 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// How long an urgent window blinks: its titlebar, and its desktop icon
+/// while minimized, which stays lit afterwards.
+pub const URGENT_BLINK: Duration = Duration::from_secs(5);
+/// How long each blink is lit, and dark.
+pub const URGENT_BLINK_HALF: Duration = Duration::from_millis(500);
 
 /// Window identifier
 pub type WindowId = usize;
@@ -181,6 +188,9 @@ pub struct Window {
     pub hidden: bool,
     /// Sequence number assigned when minimized (for ordering icons)
     pub minimize_seq: u64,
+    /// When the program last asked for attention, without the user asking
+    /// for the window; until the window is focused.
+    pub urgent_since: Option<Instant>,
     /// Clip state
     pub clip_state: ClipState,
 
@@ -256,6 +266,7 @@ impl Window {
             floating: false,
             hidden: false,
             minimize_seq: 0,
+            urgent_since: None,
             clip_state: ClipState::Unknown,
             decoration: None,
             decoration_hint: None,
@@ -280,6 +291,35 @@ impl Window {
     /// window-management protocol does not surface xdg-dialog-v1's modal flag.
     pub fn is_dialog(&self) -> bool {
         self.parent.is_some()
+    }
+
+    /// Whether an urgent window's titlebar is lit at `now`: it blinks for
+    /// [`URGENT_BLINK`], starting lit.
+    pub fn urgent_blink_lit(&self, now: Instant) -> bool {
+        self.urgent_since.is_some_and(|since| {
+            let elapsed = now.saturating_duration_since(since);
+            elapsed < URGENT_BLINK
+                && (elapsed.as_millis() / URGENT_BLINK_HALF.as_millis()).is_multiple_of(2)
+        })
+    }
+
+    /// Whether an urgent window's desktop icon is lit at `now`: as its
+    /// titlebar while blinking, then for good.
+    pub fn urgent_icon_lit(&self, now: Instant) -> bool {
+        self.urgent_since
+            .is_some_and(|since| now.saturating_duration_since(since) >= URGENT_BLINK)
+            || self.urgent_blink_lit(now)
+    }
+
+    /// When an urgent window next turns on or off, while it blinks.
+    pub fn next_urgent_blink(&self, now: Instant) -> Option<Instant> {
+        let since = self.urgent_since?;
+        let elapsed = now.saturating_duration_since(since);
+        if elapsed >= URGENT_BLINK {
+            return None;
+        }
+        let halves = elapsed.as_millis() / URGENT_BLINK_HALF.as_millis() + 1;
+        Some(since + URGENT_BLINK_HALF * halves as u32)
     }
 
     /// True when the client pinned the window to a fixed size: min == max on
@@ -860,5 +900,26 @@ mod tests {
         w.set_position(0, 0);
         w.apply_op_delta(80, 40);
         assert_eq!((w.x, w.y), (0, 0));
+    }
+
+    #[test]
+    fn an_urgent_window_blinks_then_its_icon_stays_lit() {
+        let mut w = Window::new(1);
+        let t0 = Instant::now();
+        assert!(!w.urgent_blink_lit(t0) && !w.urgent_icon_lit(t0));
+        assert_eq!(w.next_urgent_blink(t0), None);
+
+        w.urgent_since = Some(t0);
+        let at = |ms| t0 + Duration::from_millis(ms);
+        assert!(w.urgent_blink_lit(at(0)) && w.urgent_icon_lit(at(0)));
+        assert!(!w.urgent_blink_lit(at(600)) && !w.urgent_icon_lit(at(600)));
+        assert!(w.urgent_blink_lit(at(1000)));
+        assert_eq!(w.next_urgent_blink(at(0)), Some(at(500)));
+        assert_eq!(w.next_urgent_blink(at(1200)), Some(at(1500)));
+
+        let after = t0 + URGENT_BLINK;
+        assert!(!w.urgent_blink_lit(after));
+        assert!(w.urgent_icon_lit(after));
+        assert_eq!(w.next_urgent_blink(after), None);
     }
 }

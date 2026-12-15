@@ -7,6 +7,7 @@
 //! manage and render sequences when something changed, and carries out what
 //! the window manager asked for (see `crate::wm`).
 
+pub mod activation;
 pub mod apply;
 pub mod backend;
 pub mod capture;
@@ -489,6 +490,12 @@ pub struct State {
     /// The desktop icon the pointer is on, for its tooltip.
     pub icon_tooltip_hover: Option<icon_tooltip::TooltipHover>,
     pub icon_tooltip_serial: u64,
+    /// When each client last got a key or button press, for telling
+    /// activation tokens the user asked for from the rest.
+    pub recent_input:
+        HashMap<smithay::reexports::wayland_server::backend::ClientId, Instant>,
+    /// Wakes up to blink urgent windows.
+    pub urgent_blink: Option<smithay::reexports::calloop::RegistrationToken>,
     /// The toplevel whose icon its client was told is selected
     /// (xx-iconlet-v1).
     pub selected_icon: Option<WlSurface>,
@@ -769,6 +776,8 @@ impl State {
             pointer_location: (0.0, 0.0).into(),
             icon_tooltip_hover: None,
             icon_tooltip_serial: 0,
+            recent_input: HashMap::new(),
+            urgent_blink: None,
             selected_icon: None,
             wm_cursor: Some(CursorShape::Default),
             client_cursor: smithay::input::pointer::CursorImageStatus::default_named(),
@@ -1041,6 +1050,7 @@ impl State {
         // Windows and outputs move under a pointer that stays put.
         self.update_capture_cursors();
         self.send_iconlet_activations();
+        self.launch_user_commands();
         self.send_icon_selection();
         let _ = self.display_handle.flush_clients();
     }

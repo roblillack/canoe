@@ -27,6 +27,8 @@ pub struct DesktopIcon {
     pub icon: Option<Rc<tiny_skia::Pixmap>>,
     /// The client draws the icon image itself, so only the label is drawn.
     pub client_drawn: bool,
+    /// Its window wants attention: drawn as if selected.
+    pub lit: bool,
 }
 
 /// Computed icon cell on the desktop surface, in buffer pixels.
@@ -249,28 +251,29 @@ impl DesktopSurface {
                 let icon = &desktop_icons[i];
                 let layout = &self.icons[i];
                 let is_selected = selected == Some(icon.window_id);
-                let color_glyphs = if is_selected {
+                let highlighted = is_selected || icon.lit;
+                let color_glyphs = if highlighted {
                     ColorGlyphs::Natural
                 } else {
                     ColorGlyphs::Tinted
                 };
 
-                let icon_bg = if is_selected {
+                let icon_bg = if highlighted {
                     rgba_to_argb(theme.highlight_bg)
                 } else {
                     rgba_to_argb(theme.titlebar_bg)
                 };
-                let icon_text = if is_selected {
+                let icon_text = if highlighted {
                     rgba_to_argb(theme.highlight_text)
                 } else {
                     rgba_to_argb(theme.titlebar_text)
                 };
-                let label_bg = if is_selected {
+                let label_bg = if highlighted {
                     rgba_to_argb(theme.highlight_bg)
                 } else {
                     0 // transparent - no label background unless selected
                 };
-                let label_text = if is_selected {
+                let label_text = if highlighted {
                     rgba_to_argb(theme.highlight_text)
                 } else {
                     rgba_to_argb(theme.text)
@@ -356,8 +359,8 @@ impl DesktopSurface {
                 let icon_center_x = ix + cell_w / 2;
                 let label_x = icon_center_x - text_w / 2;
 
-                // Draw label background if selected, sized to the text
-                if is_selected {
+                // Draw label background if highlighted, sized to the text
+                if highlighted {
                     let margin = scale.px(LABEL_MARGIN);
                     let bg_x = label_x - margin;
                     let bg_w = text_w + margin * 2;
