@@ -214,6 +214,11 @@ Double-click a desktop icon
 Right-click a desktop icon
 : Select it, and open its menu if its program gave it one.
 
+While you move or resize a window, the window stops at the edges of the
+screen and of bars until you drag it **edge_resistance** pixels further.
+Windows only stop as they leave an output or go under a bar, so a window
+moved from one output to another stops at the edge of the one it leaves.
+
 # MULTIPLE OUTPUTS
 
 Windows belong to the output they were opened or last moved on, and keep
@@ -271,6 +276,10 @@ setting with its default comes with Canoe as *contrib/canoe.toml*.
 **window_list_scope** = "output" | "all"
 : Whether **Super+Tab**, **Super+\`** and the window menu list the windows
   on the output they open on, or on every output. Default: "output".
+
+**edge_resistance** = *pixels*
+: The edge resistance distance, in logical pixels (see MOUSE ACTIONS).
+  0 turns edge resistance off. Default: 20.
 
 **launcher_cmd**, **terminal_cmd**, **lock_cmd**
 : Programs for the launcher, terminal and screen locker shortcuts. Each is a

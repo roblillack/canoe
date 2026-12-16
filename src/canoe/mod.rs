@@ -3,6 +3,7 @@
 mod app_info;
 mod context;
 mod desktop;
+mod edge_resistance;
 mod font;
 mod geometry;
 mod menu;
@@ -24,7 +25,7 @@ pub use desktop::{
     desktop_input_area, regular_weight_font_query, ClientIcon, DesktopSurface, IconTheme,
     CLIENT_ICON_MAX_EDGE, ICON_SIZE,
 };
-pub use geometry::Rect;
+pub use geometry::{Rect, Span};
 pub use menu::{IconMenuEntry, MenuItem, MenuMark, MenuTheme, WindowMenu};
 pub use output::{Output, OutputId};
 pub use seat::{PointerTarget, Seat, SeatId, DOUBLE_CLICK};
