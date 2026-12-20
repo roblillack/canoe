@@ -554,10 +554,13 @@ impl Context {
             let action = match &hotkey.action {
                 HotkeyAction::Spawn(argv) => Action::Spawn { argv: argv.clone() },
                 HotkeyAction::SwitchLayout(to) => Action::SwitchLayout { to: *to },
+                // Only keeps the built-in binding of its chord out, above.
+                HotkeyAction::Unbound => continue,
             };
             seat.add_xkb_binding(
                 XkbBinding::new(Mode::Default, hotkey.keysym, hotkey.modifiers, action)
-                    .with_event(BindingEvent::Pressed),
+                    .with_event(BindingEvent::Pressed)
+                    .with_repeat(hotkey.repeat),
             );
         }
     }

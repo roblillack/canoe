@@ -113,7 +113,8 @@ Print a short help, like \f[B]\-\-help\f[R].
 .SH KEYBOARD SHORTCUTS
 \f[I]Super\f[R] stands for the main modifier, which can be changed to
 \f[I]Alt\f[R] with \f[B]main_modifier\f[R] in the configuration file.
-A hotkey for the same chord (see CONFIGURATION) overrides a shortcut.
+A hotkey for the same chord (see CONFIGURATION) overrides a shortcut, or
+unbinds it with an empty command.
 .TP
 \f[B]Super+Shift+Return\f[R]
 Open a terminal (\f[B]terminal_cmd\f[R], default \f[B]foot\f[R]).
@@ -173,6 +174,11 @@ Send the focused window, or the selected desktop icon, to the output in
 that direction.
 The pointer goes along, on the same spot of the window, or to the middle
 of the output if it wasn\(cqt on the window.
+.PP
+The volume, mute, microphone mute, brightness and media keys run
+\f[B]wpctl\f[R], \f[B]brightnessctl\f[R] and \f[B]playerctl\f[R].
+These are default hotkeys (see \f[B][hotkeys]\f[R]); holding a volume or
+brightness key repeats it.
 .PP
 Minimizing the focused window with \f[B]Super+Down\f[R],
 \f[B]Super+H\f[R] or \f[B]Super+M\f[R] selects its desktop icon for as
@@ -436,6 +442,15 @@ verbatim.
 Instead of a command, \f[B]{ switch_layout = \(lqnext\(rq }\f[R],
 \f[B]\(lqprevious\(rq\f[R] or a layout\(cqs place in the list (counting
 from 1) switches the keyboard layout.
+The table form takes a command as \f[B]cmd\f[R], and \f[B]repeat =
+true\f[R] repeats a hotkey while its keys are held, at the keyboard\(cqs
+\f[B]repeat_rate\f[R].
+.PP
+The default hotkeys bind the volume, microphone, brightness and media
+keys; \f[I]contrib/canoe.toml\f[R] lists them.
+Hotkeys of the file add to them.
+A hotkey for the chord of a default or a built\-in shortcut replaces it,
+and an empty command (\f[B]\(lq\(lq\f[R]) unbinds it.
 .PP
 Modifiers are \f[B]super\f[R] (\f[B]logo\f[R], \f[B]win\f[R],
 \f[B]mod4\f[R]), \f[B]alt\f[R] (\f[B]mod1\f[R]), \f[B]ctrl\f[R]
@@ -450,6 +465,8 @@ shifted chord.
 \(dqSuper+I\(dq = \(dqcontrol\-panel\(dq
 \(dqSuper+E\(dq = [\(dqsh\(dq, \(dq\-c\(dq, \(dqnotify\-send \(aqhi there\(aq && foot\(dq]
 \(dqCtrl+Alt+space\(dq = { switch_layout = \(dqnext\(dq }
+\(dqXF86AudioRaiseVolume\(dq = { cmd = \(dqpactl set\-sink\-volume \(atDEFAULT_SINK\(at +5%\(dq, repeat = true }
+\(dqXF86AudioMute\(dq = \(dq\(dq
 .EE
 .SS [ui]
 Look of window frames, menus and the desktop.

@@ -465,14 +465,17 @@ pub enum LayoutSwitch {
     Index(u32),
 }
 
-/// A user-configured global hotkey: a key chord and what it does.
-#[derive(Debug, Clone)]
+/// A global hotkey, built in or user-configured: a key chord and what it does.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hotkey {
     /// XKB keysym of the (unshifted) key.
     pub keysym: u32,
     /// Required modifier mask (see [`modifiers`]).
     pub modifiers: u32,
     pub action: HotkeyAction,
+    /// Whether holding the chord repeats the action, at the keyboard's
+    /// repeat rate (for volume and brightness keys).
+    pub repeat: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -481,6 +484,9 @@ pub enum HotkeyAction {
     Spawn(Vec<String>),
     /// Switch the keyboard layout.
     SwitchLayout(LayoutSwitch),
+    /// Nothing: the chord goes to the focused program, even one a built-in
+    /// shortcut or default hotkey would take (an empty command).
+    Unbound,
 }
 
 impl Default for Config {
@@ -516,7 +522,7 @@ impl Default for Config {
             render: RenderConfig::default(),
 
             rules: default_rules(),
-            hotkeys: Vec::new(),
+            hotkeys: default_hotkeys(),
         }
     }
 }
@@ -749,11 +755,17 @@ enum HotkeyFile {
     Action(HotkeyActionFile),
 }
 
+/// The table form of a hotkey: a command or a layout switch (exactly one),
+/// and whether holding the chord repeats it.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct HotkeyActionFile {
+    /// A command, as in the plain form.
+    cmd: Option<StringOrVec>,
     /// `"next"`, `"previous"`, or the layout's number, counting from 1.
-    switch_layout: LayoutSwitchFile,
+    switch_layout: Option<LayoutSwitchFile>,
+    #[serde(default)]
+    repeat: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1143,8 +1155,8 @@ fn parse_chord(chord: &str) -> Option<(u32, u32)> {
 }
 
 /// Build the hotkey list from the `[hotkeys]` config table, skipping (with a
-/// warning) any entry whose chord can't be parsed, whose command is empty or
-/// whose action is unknown.
+/// warning) any entry whose chord can't be parsed or whose action is unknown.
+/// An empty command unbinds the chord.
 ///
 /// A string command is split on whitespace into an argv (so
 /// `"control-panel -m display"` runs three arguments); the array form is the
@@ -1156,19 +1168,31 @@ fn hotkeys_from_file(hotkeys: HashMap<String, HotkeyFile>) -> Vec<Hotkey> {
             eprintln!("canoe: ignoring hotkey with unparsable chord {chord:?}");
             continue;
         };
-        let action = match value {
-            HotkeyFile::Command(cmd) => {
+        let (cmd, switch_layout, repeat) = match value {
+            HotkeyFile::Command(cmd) => (Some(cmd), None, false),
+            HotkeyFile::Action(HotkeyActionFile {
+                cmd,
+                switch_layout,
+                repeat,
+            }) => (cmd, switch_layout, repeat),
+        };
+        let action = match (cmd, switch_layout) {
+            (Some(cmd), None) => {
                 let argv: Vec<String> = match cmd {
                     StringOrVec::String(cmd) => cmd.split_whitespace().map(String::from).collect(),
                     StringOrVec::Vec(args) => clean_cmd_args(args),
                 };
                 if argv.is_empty() {
-                    eprintln!("canoe: ignoring hotkey {chord:?} with empty command");
-                    continue;
+                    HotkeyAction::Unbound
+                } else {
+                    HotkeyAction::Spawn(argv)
                 }
-                HotkeyAction::Spawn(argv)
             }
-            HotkeyFile::Action(HotkeyActionFile { switch_layout }) => {
+            (None, None) | (Some(_), Some(_)) => {
+                eprintln!("canoe: ignoring hotkey {chord:?}: it needs either cmd or switch_layout");
+                continue;
+            }
+            (None, Some(switch_layout)) => {
                 let Some(switch) = switch_layout.parse() else {
                     eprintln!(
                         "canoe: ignoring hotkey {chord:?}: switch_layout takes \"next\", \
@@ -1183,6 +1207,7 @@ fn hotkeys_from_file(hotkeys: HashMap<String, HotkeyFile>) -> Vec<Hotkey> {
             keysym,
             modifiers,
             action,
+            repeat,
         });
     }
     parsed
@@ -1369,9 +1394,58 @@ impl Config {
             self.rules = rules_from_file(rules);
         }
         if let Some(hotkeys) = file.hotkeys {
-            self.hotkeys = hotkeys_from_file(hotkeys);
+            // The file's hotkeys add to the defaults, replacing those of the
+            // same chord.
+            let hotkeys = hotkeys_from_file(hotkeys);
+            self.hotkeys.retain(|default| {
+                !hotkeys
+                    .iter()
+                    .any(|h| (h.keysym, h.modifiers) == (default.keysym, default.modifiers))
+            });
+            self.hotkeys.extend(hotkeys);
         }
     }
+}
+
+/// The hotkeys bound without a configuration: volume, microphone,
+/// brightness and media keys, with wpctl, brightnessctl and playerctl.
+fn default_hotkeys() -> Vec<Hotkey> {
+    use xkbcommon::xkb::keysyms::*;
+    [
+        (
+            KEY_XF86AudioRaiseVolume,
+            "wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+",
+            true,
+        ),
+        (
+            KEY_XF86AudioLowerVolume,
+            "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-",
+            true,
+        ),
+        (
+            KEY_XF86AudioMute,
+            "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle",
+            false,
+        ),
+        (
+            KEY_XF86AudioMicMute,
+            "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle",
+            false,
+        ),
+        (KEY_XF86MonBrightnessUp, "brightnessctl set 5%+", true),
+        (KEY_XF86MonBrightnessDown, "brightnessctl set 5%-", true),
+        (KEY_XF86AudioPlay, "playerctl play-pause", false),
+        (KEY_XF86AudioNext, "playerctl next", false),
+        (KEY_XF86AudioPrev, "playerctl previous", false),
+    ]
+    .into_iter()
+    .map(|(keysym, cmd, repeat)| Hotkey {
+        keysym,
+        modifiers: 0,
+        action: HotkeyAction::Spawn(cmd.split_whitespace().map(String::from).collect()),
+        repeat,
+    })
+    .collect()
 }
 
 /// Get default window rules
@@ -1589,6 +1663,73 @@ mod tests {
     }
 
     #[test]
+    fn test_sample_hotkeys_all_bind() {
+        let contents = uncomment_settings(SAMPLE_CONFIG);
+        let file_config: FileConfig = toml::from_str(&contents).expect("uncommented sample parses");
+        let examples = file_config.hotkeys.expect("sample has hotkeys");
+        let count = examples.len();
+        let hotkeys = hotkeys_from_file(examples);
+        assert_eq!(hotkeys.len(), count, "every sample hotkey binds");
+        // The sample shows the default hotkeys as they are.
+        for default in default_hotkeys() {
+            assert!(hotkeys.contains(&default), "sample shows {default:?}");
+        }
+    }
+
+    #[test]
+    fn test_hotkeys_add_to_defaults() {
+        use xkbcommon::xkb::keysyms::*;
+        let mut config = Config::default();
+        config.apply(
+            toml::from_str(
+                r#"
+                [hotkeys]
+                "Super+I" = "control-panel"
+                "XF86AudioRaiseVolume" = "pactl set-sink-volume @DEFAULT_SINK@ +5%"
+                "XF86AudioMute" = ""
+                "Super+W" = []
+                "#,
+            )
+            .expect("parse config"),
+        );
+        let find = |keysym: u32, modifiers: u32| {
+            let mut found = config
+                .hotkeys
+                .iter()
+                .filter(|h| (h.keysym, h.modifiers) == (keysym, modifiers));
+            let hotkey = found.next().cloned();
+            assert!(found.next().is_none(), "one hotkey per chord");
+            hotkey
+        };
+        let argv = |cmd: &str| HotkeyAction::Spawn(cmd.split(' ').map(String::from).collect());
+
+        // Defaults the file leaves alone stay.
+        let down = find(KEY_XF86AudioLowerVolume, 0).expect("default kept");
+        assert_eq!(
+            down.action,
+            argv("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-")
+        );
+        assert!(down.repeat);
+        // Its own come in addition, or replace a default of the same chord.
+        assert_eq!(
+            find(KEY_i, modifiers::SUPER).expect("own hotkey").action,
+            argv("control-panel")
+        );
+        let up = find(KEY_XF86AudioRaiseVolume, 0).expect("replaced default");
+        assert_eq!(up.action, argv("pactl set-sink-volume @DEFAULT_SINK@ +5%"));
+        assert!(!up.repeat);
+        // An empty command unbinds a default, or a built-in shortcut.
+        assert_eq!(
+            find(KEY_XF86AudioMute, 0).expect("unbound").action,
+            HotkeyAction::Unbound
+        );
+        assert_eq!(
+            find(KEY_w, modifiers::SUPER).expect("unbound").action,
+            HotkeyAction::Unbound
+        );
+    }
+
+    #[test]
     fn an_empty_lock_cmd_means_no_locker() {
         for empty in ["lock_cmd = []", "lock_cmd = \"\"", "lock_cmd = [\" \"]"] {
             let file_config = toml::from_str::<FileConfig>(empty).expect("parse config");
@@ -1671,7 +1812,7 @@ mod tests {
         // Settings that are empty by default show examples instead.
         assert!(!config.startup_cmds.is_empty());
         assert!(!config.env.is_empty());
-        assert!(!config.hotkeys.is_empty());
+        assert!(config.hotkeys.len() > default_hotkeys().len());
         assert!(!config.rules.is_empty());
     }
 
@@ -1813,6 +1954,29 @@ mod tests {
     }
 
     #[test]
+    fn test_media_key_chords() {
+        use xkbcommon::xkb::keysyms::*;
+        for (name, keysym) in [
+            ("XF86AudioRaiseVolume", KEY_XF86AudioRaiseVolume),
+            ("XF86AudioLowerVolume", KEY_XF86AudioLowerVolume),
+            ("XF86AudioMute", KEY_XF86AudioMute),
+            ("XF86AudioMicMute", KEY_XF86AudioMicMute),
+            ("XF86MonBrightnessUp", KEY_XF86MonBrightnessUp),
+            ("XF86MonBrightnessDown", KEY_XF86MonBrightnessDown),
+            ("XF86AudioPlay", KEY_XF86AudioPlay),
+            ("XF86AudioNext", KEY_XF86AudioNext),
+            ("XF86AudioPrev", KEY_XF86AudioPrev),
+            ("XF86KbdBrightnessUp", KEY_XF86KbdBrightnessUp),
+        ] {
+            assert_eq!(parse_chord(name), Some((0, keysym)), "{name}");
+        }
+        assert_eq!(
+            parse_chord("Shift+XF86AudioRaiseVolume"),
+            Some((modifiers::SHIFT, KEY_XF86AudioRaiseVolume))
+        );
+    }
+
+    #[test]
     fn test_hotkey_parsing() {
         use modifiers::*;
         let contents = r#"
@@ -1897,6 +2061,50 @@ mod tests {
 
         // An unknown action key is no command either: the file doesn't parse.
         assert!(toml::from_str::<FileConfig>("[hotkeys]\n\"Super+X\" = { bogus = 1 }\n").is_err());
+    }
+
+    #[test]
+    fn test_repeating_hotkeys() {
+        let contents = r#"
+            [hotkeys]
+            "XF86AudioRaiseVolume" = { cmd = "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%+", repeat = true }
+            "XF86AudioMute" = { cmd = ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"] }
+            "XF86AudioMicMute" = "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"
+            "Super+F1" = { switch_layout = 1, repeat = true }
+            "Super+F2" = { repeat = true }
+            "Super+F3" = { cmd = "foot", switch_layout = 1 }
+        "#;
+
+        let file_config = toml::from_str::<FileConfig>(contents).expect("parse config");
+        let hotkeys = hotkeys_from_file(file_config.hotkeys.expect("hotkeys present"));
+        use xkbcommon::xkb::keysyms::*;
+        let hotkey = |keysym: u32| hotkeys.iter().find(|h| h.keysym == keysym);
+
+        let volume = hotkey(KEY_XF86AudioRaiseVolume).expect("volume hotkey");
+        assert!(volume.repeat);
+        assert_eq!(
+            volume.action,
+            HotkeyAction::Spawn(
+                ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%+"]
+                    .map(String::from)
+                    .to_vec()
+            )
+        );
+        let mute = hotkey(KEY_XF86AudioMute).expect("mute hotkey");
+        assert!(!mute.repeat);
+        assert_eq!(
+            mute.action,
+            HotkeyAction::Spawn(
+                ["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]
+                    .map(String::from)
+                    .to_vec()
+            )
+        );
+        assert!(!hotkey(KEY_XF86AudioMicMute).expect("mic hotkey").repeat);
+        assert!(hotkey(KEY_F1).expect("layout hotkey").repeat);
+        // Neither a command nor a layout switch, or both: dropped.
+        assert!(hotkey(KEY_F2).is_none());
+        assert!(hotkey(KEY_F3).is_none());
     }
 
     #[test]

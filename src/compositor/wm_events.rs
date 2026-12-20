@@ -121,6 +121,8 @@ impl State {
         self.context.borrow_mut().handle_manage_start();
         // After a config reload, rebuild key bindings.
         if self.context.borrow_mut().take_pending_rebind_xkb() {
+            // A held key's binding index means nothing after the rebuild.
+            self.stop_binding_repeat();
             reregister_xkb_bindings(self);
         }
         if self.context.borrow_mut().take_pending_lock() {
@@ -1431,6 +1433,13 @@ impl State {
             })
         };
         matches(raw_syms, modifiers).or_else(|| matches(translated_syms, modifiers & !consumed))
+    }
+
+    /// Whether holding the key of a binding repeats it.
+    pub fn xkb_binding_repeats(&self, index: usize) -> bool {
+        self.wm_seat()
+            .and_then(|seat| seat.borrow().xkb_bindings.get(index).map(|b| b.repeat))
+            .unwrap_or(false)
     }
 
     pub fn match_pointer_binding(&self, button: u32, modifiers: u32) -> Option<usize> {

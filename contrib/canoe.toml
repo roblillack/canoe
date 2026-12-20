@@ -4,8 +4,8 @@
 # and uncomment the settings you want to change. For every user without a
 # configuration of their own, copy it to /etc/xdg/canoe/canoe.toml instead.
 # Every setting is optional; a commented-out setting shows the built-in
-# default. Tables that are empty by default ([env], [hotkeys] and [[rules]])
-# show examples instead.
+# default. Tables that are empty by default ([env] and [[rules]]) show
+# examples instead, as does [hotkeys] besides its defaults.
 #
 # After editing, send SIGHUP to reload (e.g. `pkill -HUP canoe`). If the file
 # cannot be parsed, Canoe ignores all of it and uses the built-in defaults.
@@ -140,8 +140,9 @@
 #explicit_sync = true
 
 # Key chords that spawn commands. A string value is split on whitespace; use
-# an array if an argument contains spaces. A chord that matches a built-in
-# shortcut overrides it.
+# an array if an argument contains spaces. These add to the default hotkeys
+# below; a chord that matches a default or a built-in shortcut overrides it,
+# and an empty command ("") unbinds it.
 [hotkeys]
 #"Super+I" = "control-panel"
 #"Super+E" = ["sh", "-c", "notify-send 'hi there' && foot"]
@@ -149,6 +150,18 @@
 # layout's place in the list, counting from 1.
 #"Ctrl+Alt+space" = { switch_layout = "next" }
 #"Super+F1" = { switch_layout = 1 }
+# The default hotkeys: volume, microphone, brightness and media keys. In the
+# table form, cmd is the command and repeat = true repeats it while the key is
+# held, at the keyboard's repeat rate.
+#"XF86AudioRaiseVolume" = { cmd = "wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+", repeat = true }
+#"XF86AudioLowerVolume" = { cmd = "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-", repeat = true }
+#"XF86AudioMute" = "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
+#"XF86AudioMicMute" = "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"
+#"XF86MonBrightnessUp" = { cmd = "brightnessctl set 5%+", repeat = true }
+#"XF86MonBrightnessDown" = { cmd = "brightnessctl set 5%-", repeat = true }
+#"XF86AudioPlay" = "playerctl play-pause"
+#"XF86AudioNext" = "playerctl next"
+#"XF86AudioPrev" = "playerctl previous"
 
 # Colors accept #RGB, #RRGGBB, #RRGGBBAA or "transparent". Sizes are in
 # logical pixels.

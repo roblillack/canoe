@@ -473,6 +473,8 @@ pub struct State {
     pub wm_focus: Option<WindowKey>,
     pub pointer_op: Option<PointerOp>,
     pub key_consumers: HashMap<Keycode, KeyConsumer>,
+    /// The repeating binding of a held key, and its timer.
+    pub binding_repeat: Option<smithay::reexports::calloop::RegistrationToken>,
     /// Pointer buttons bound by the window manager and held, with the
     /// binding they pressed.
     pub button_consumers: HashMap<u32, usize>,
@@ -760,6 +762,7 @@ impl State {
             wm_focus: None,
             pointer_op: None,
             key_consumers: HashMap::new(),
+            binding_repeat: None,
             button_consumers: HashMap::new(),
             pressed_buttons: Vec::new(),
             key_modifiers: 0,

@@ -109,7 +109,7 @@ the one **WAYLAND_DISPLAY** names, prints the answer and exits.
 
 *Super* stands for the main modifier, which can be changed to *Alt* with
 **main_modifier** in the configuration file. A hotkey for the same chord (see
-CONFIGURATION) overrides a shortcut.
+CONFIGURATION) overrides a shortcut, or unbinds it with an empty command.
 
 **Super+Shift+Return**
 : Open a terminal (**terminal_cmd**, default **foot**).
@@ -165,6 +165,10 @@ CONFIGURATION) overrides a shortcut.
 : Send the focused window, or the selected desktop icon, to the output in
   that direction. The pointer goes along, on the same spot of the window, or
   to the middle of the output if it wasn't on the window.
+
+The volume, mute, microphone mute, brightness and media keys run **wpctl**,
+**brightnessctl** and **playerctl**. These are default hotkeys (see
+**[hotkeys]**); holding a volume or brightness key repeats it.
 
 Minimizing the focused window with **Super+Down**, **Super+H** or **Super+M**
 selects its desktop icon for as long as *Super* stays pressed, so
@@ -394,7 +398,13 @@ Key chords that run commands. Each key is a **+**-separated chord, modifiers
 first; each value is a command, either a string split on whitespace or an
 argv array taken verbatim. Instead of a command, **{ switch_layout = "next" }**,
 **"previous"** or a layout's place in the list (counting from 1) switches the
-keyboard layout.
+keyboard layout. The table form takes a command as **cmd**, and
+**repeat = true** repeats a hotkey while its keys are held, at the keyboard's
+**repeat_rate**.
+
+The default hotkeys bind the volume, microphone, brightness and media keys;
+*contrib/canoe.toml* lists them. Hotkeys of the file add to them. A hotkey for the chord of a default or a built-in shortcut replaces it,
+and an empty command (**""**) unbinds it.
 
 Modifiers are **super** (**logo**, **win**, **mod4**), **alt** (**mod1**),
 **ctrl** (**control**), **shift**, **mod3** and **mod5**. Keys are XKB keysym
@@ -407,6 +417,8 @@ chord.
 "Super+I" = "control-panel"
 "Super+E" = ["sh", "-c", "notify-send 'hi there' && foot"]
 "Ctrl+Alt+space" = { switch_layout = "next" }
+"XF86AudioRaiseVolume" = { cmd = "pactl set-sink-volume @DEFAULT_SINK@ +5%", repeat = true }
+"XF86AudioMute" = ""
 ```
 
 ## [ui]
