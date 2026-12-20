@@ -381,6 +381,13 @@ them on.
 0 never turns them off.
 Default: 300.
 .TP
+\f[B]monitor_return_timeout\f[R] = \f[I]seconds\f[R]
+Many monitors look unplugged while off.
+Their windows wait for them to come back while the monitors are off,
+behind the lock screen, and for this many seconds after the monitors
+turned back on, before moving to the monitors left.
+Default: 3.
+.TP
 \f[B]emulate_sway\f[R] = true | false
 Answer sway\(cqs IPC on the socket \f[B]SWAYSOCK\f[R] names (set for
 programs Canoe launches), telling where outputs and windows are and
