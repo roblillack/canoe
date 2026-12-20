@@ -453,8 +453,10 @@ session went idle. The next input turns them back on and goes nowhere itself,
 so the key pressed to wake them doesn't reach a window. logind's `idle`
 inhibitors (`systemd-inhibit --what=idle`) keep the monitors on;
 `display_off_delay = 0` never turns them off. Many monitors look unplugged
-while off: their windows wait for them to come back, rather than moving to
-another monitor, and a monitor comes back in the mode it had. Outputs a
+while off: their windows wait for them to come back, for
+`monitor_return_timeout` seconds (3 by default) after the monitors turned on,
+rather than moving to another monitor right away, and a monitor comes back in
+the mode it had. Outputs a
 client like `wlopm` turned off stay off until it turns them on again.
 
 ```toml

@@ -46,7 +46,8 @@ While pre-1.0, the minor version is bumped for breaking changes.
   after the screen locked, or after the session went idle without a locker,
   and back on with the next input, which goes nowhere itself. logind's `idle`
   inhibitors keep them on. Windows of monitors that look unplugged while off
-  wait for them to come back. Outputs turned off through
+  wait for them to come back, for `monitor_return_timeout` seconds (3 by
+  default) after the monitors turned on. Outputs turned off through
   wlr-output-power-management (e.g. `wlopm`) stay off until turned on that
   way. (#45, #132)
 - Canoe window movement now has edge resistance by default. While you move or

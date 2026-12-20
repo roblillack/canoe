@@ -1,3 +1,4 @@
 idle_after = 60
 display_off_delay = 3
+monitor_return_timeout = 10
 emulate_sway = true

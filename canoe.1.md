@@ -340,6 +340,12 @@ setting with its default comes with Canoe as *contrib/canoe.toml*.
   An **idle** block inhibitor of **systemd-logind**(8) keeps them on. 0 never
   turns them off. Default: 300.
 
+**monitor_return_timeout** = *seconds*
+: Many monitors look unplugged while off. Their windows wait for them to come
+  back while the monitors are off, behind the lock screen, and for this many
+  seconds after the monitors turned back on, before moving to the monitors
+  left. Default: 3.
+
 **emulate_sway** = true | false
 : Answer sway's IPC on the socket **SWAYSOCK** names (set for programs Canoe
   launches), telling where outputs and windows are and which is focused, for
