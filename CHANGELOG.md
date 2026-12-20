@@ -75,7 +75,7 @@ While pre-1.0, the minor version is bumped for breaking changes.
   same. (#142)
 - A minimized window moves below all shown windows in the window list and
   Super+Tab, above the windows minimized before it, so switching reaches it
-  only after the windows still on screen.
+  only after the windows still on screen. (#145)
 
 ### Fixed
 
