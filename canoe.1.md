@@ -109,7 +109,7 @@ the one **WAYLAND_DISPLAY** names, prints the answer and exits.
 
 *Super* stands for the main modifier, which can be changed to *Alt* with
 **main_modifier** in the configuration file. A hotkey for the same chord (see
-CONFIGURATION) overrides a shortcut.
+CONFIGURATION) overrides a shortcut, or unbinds it with an empty command.
 
 **Super+Shift+Return**
 : Open a terminal (**terminal_cmd**, default **foot**).
@@ -166,6 +166,10 @@ CONFIGURATION) overrides a shortcut.
   that direction. The pointer goes along, on the same spot of the window, or
   to the middle of the output if it wasn't on the window.
 
+The volume, mute, microphone mute, brightness and media keys run **wpctl**,
+**brightnessctl** and **playerctl**. These are default hotkeys (see
+**[hotkeys]**); holding a volume or brightness key repeats it.
+
 Minimizing the focused window with **Super+Down**, **Super+H** or **Super+M**
 selects its desktop icon for as long as *Super* stays pressed, so
 **Super+Up** brings the window right back and **Super+Alt+***Arrow* sends the
@@ -213,6 +217,11 @@ Double-click a desktop icon
 
 Right-click a desktop icon
 : Select it, and open its menu if its program gave it one.
+
+While you move or resize a window, the window stops at the edges of the
+screen and of bars until you drag it **edge_resistance** pixels further.
+Windows only stop as they leave an output or go under a bar, so a window
+moved from one output to another stops at the edge of the one it leaves.
 
 # MULTIPLE OUTPUTS
 
@@ -271,6 +280,10 @@ setting with its default comes with Canoe as *contrib/canoe.toml*.
 **window_list_scope** = "output" | "all"
 : Whether **Super+Tab**, **Super+\`** and the window menu list the windows
   on the output they open on, or on every output. Default: "output".
+
+**edge_resistance** = *pixels*
+: The edge resistance distance, in logical pixels (see MOUSE ACTIONS).
+  0 turns edge resistance off. Default: 20.
 
 **launcher_cmd**, **terminal_cmd**, **lock_cmd**
 : Programs for the launcher, terminal and screen locker shortcuts. Each is a
@@ -394,7 +407,13 @@ Key chords that run commands. Each key is a **+**-separated chord, modifiers
 first; each value is a command, either a string split on whitespace or an
 argv array taken verbatim. Instead of a command, **{ switch_layout = "next" }**,
 **"previous"** or a layout's place in the list (counting from 1) switches the
-keyboard layout.
+keyboard layout. The table form takes a command as **cmd**, and
+**repeat = true** repeats a hotkey while its keys are held, at the keyboard's
+**repeat_rate**.
+
+The default hotkeys bind the volume, microphone, brightness and media keys;
+*contrib/canoe.toml* lists them. Hotkeys of the file add to them. A hotkey for the chord of a default or a built-in shortcut replaces it,
+and an empty command (**""**) unbinds it.
 
 Modifiers are **super** (**logo**, **win**, **mod4**), **alt** (**mod1**),
 **ctrl** (**control**), **shift**, **mod3** and **mod5**. Keys are XKB keysym
@@ -407,6 +426,8 @@ chord.
 "Super+I" = "control-panel"
 "Super+E" = ["sh", "-c", "notify-send 'hi there' && foot"]
 "Ctrl+Alt+space" = { switch_layout = "next" }
+"XF86AudioRaiseVolume" = { cmd = "pactl set-sink-volume @DEFAULT_SINK@ +5%", repeat = true }
+"XF86AudioMute" = ""
 ```
 
 ## [ui]

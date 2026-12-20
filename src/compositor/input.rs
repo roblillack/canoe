@@ -244,6 +244,11 @@ impl State {
         // this key changed them, so a binding on a modifier key itself (the
         // window switcher's commit on releasing Super) fires.
         let previous_mods = self.key_modifiers;
+        // Like a client's key repeat, a repeating binding stops when another
+        // key is pressed (and, by its timer, when its key is released).
+        if pressed {
+            self.stop_binding_repeat();
+        }
         let state_key = if pressed {
             KeyState::Pressed
         } else {
@@ -335,11 +340,48 @@ impl State {
         self.key_modifiers = modifier_mask(&keyboard.modifier_state());
 
         match action {
-            Some(KeyAction::Binding(index, true)) => self.xkb_binding_pressed(index),
+            Some(KeyAction::Binding(index, true)) => {
+                self.xkb_binding_pressed(index);
+                self.start_binding_repeat(keycode, index);
+            }
             Some(KeyAction::Binding(index, false)) => self.xkb_binding_released(index),
             Some(KeyAction::SwitchVt(vt)) => super::backend::Backend::switch_vt(self, vt),
             Some(KeyAction::CancelDrag) => self.cancel_drag(time),
             None => {}
+        }
+    }
+
+    /// Repeat the binding a key just pressed while it is held, at the
+    /// keyboard's repeat rate, if the binding asks for that.
+    fn start_binding_repeat(&mut self, keycode: Keycode, index: usize) {
+        use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
+        use std::time::Duration;
+
+        let (rate, delay) = (
+            self.keyboard_config.repeat_rate,
+            self.keyboard_config.repeat_delay,
+        );
+        if rate <= 0 || !self.xkb_binding_repeats(index) {
+            return;
+        }
+        let interval = Duration::from_micros(1_000_000 / rate as u64);
+        let timer = Timer::from_duration(Duration::from_millis(delay.max(0) as u64));
+        let token = self.loop_handle.insert_source(timer, move |_, _, state| {
+            // The key went to the binding and is still held.
+            if state.key_consumers.get(&keycode) != Some(&KeyConsumer::Binding(Some(index))) {
+                state.binding_repeat = None;
+                return TimeoutAction::Drop;
+            }
+            state.xkb_binding_pressed(index);
+            TimeoutAction::ToDuration(interval)
+        });
+        self.binding_repeat = token.ok();
+    }
+
+    /// Stop repeating a held key's binding.
+    pub fn stop_binding_repeat(&mut self) {
+        if let Some(token) = self.binding_repeat.take() {
+            self.loop_handle.remove(token);
         }
     }
 

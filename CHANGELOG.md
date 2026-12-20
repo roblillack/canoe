@@ -28,6 +28,12 @@ While pre-1.0, the minor version is bumped for breaking changes.
 - Icons for minimized windows in `/etc/xdg/canoe/icons/`, or under another
   directory of `XDG_CONFIG_DIRS`. A user's own icon in
   `$XDG_CONFIG_HOME/canoe/icons/` takes precedence over them.
+- The volume, microphone mute, brightness and media keys work out of the box,
+  with `wpctl`, `brightnessctl` and `playerctl`. They are default hotkeys,
+  which `[hotkeys]` now adds to; a hotkey with an empty command unbinds a
+  chord, also of a built-in shortcut. (#143)
+- Hotkeys with `repeat = true` repeat while held:
+  `"XF86AudioRaiseVolume" = { cmd = "...", repeat = true }`. (#143)
 - Canoe tells logind when the session is idle (`IdleHint`), after
   `idle_after` seconds without input (300 by default) while no program holds
   off idling, so logind's `IdleAction` works. (#127)
@@ -43,6 +49,12 @@ While pre-1.0, the minor version is bumped for breaking changes.
   wait for them to come back. Outputs turned off through
   wlr-output-power-management (e.g. `wlopm`) stay off until turned on that
   way. (#45, #132)
+- Canoe window movement now has edge resistance by default. While you move or
+  resize a window, the edge of the window stops at the edge of the screen.
+  There is 20px of "resistance", then the window is able to move further.
+  The same effect occurs on the boundaries of one monitor to the next.
+  The `edge_resistance` setting controls the resistance distance in pixels.
+  Setting it to 0 turns edge resistance off entirely. (#119)
 
 ### Changed
 

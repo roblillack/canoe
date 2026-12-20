@@ -3,6 +3,7 @@
 #![allow(dead_code)]
 
 use super::titlebar::TitlebarButton;
+use super::Rect;
 use super::WindowShadow;
 use crate::config::WindowDecoration;
 use crate::wm::{Capabilities, Edges, NodeHandle, OutputHandle, WindowHandle};
@@ -91,6 +92,8 @@ pub enum Operator {
         /// pointer moves, not on the press, so that a click alone leaves it
         /// be and a double-click on the titlebar can unmaximize it.
         restore: Option<RestoreAnchor>,
+        /// The delta last applied to the window, after edge resistance.
+        applied: (i32, i32),
     },
     Resize {
         start_x: i32,
@@ -99,6 +102,8 @@ pub enum Operator {
         start_height: i32,
         edges: u32,
         seat: Option<Weak<RefCell<super::Seat>>>,
+        /// The delta last applied to the window, after edge resistance.
+        applied: (i32, i32),
     },
 }
 
@@ -392,6 +397,49 @@ impl Window {
             self.width + border * 2,
             self.height - swallow_top + titlebar + border * 2,
         )
+    }
+
+    /// The window's frame after the last step of its current move or
+    /// resize, and where a pointer moved by `d` since the operation began
+    /// would put it. `None` when there is no operation.
+    pub fn operation_frames(
+        &self,
+        ui: &crate::config::UiConfig,
+        d: (i32, i32),
+    ) -> Option<(Rect, Rect)> {
+        // The size of the decorations on each side: how far the frame
+        // reaches past the content.
+        let (fx, fy, fw, fh) = self.frame_rect(ui);
+        let (left, top) = (self.x - fx, self.y - fy);
+        let insets = (left, top, fw - self.width - left, fh - self.height - top);
+        let (content, edges, applied) = match self.operator {
+            Operator::Move {
+                start_x,
+                start_y,
+                applied,
+                ..
+            } => (
+                (start_x, start_y, self.width, self.height),
+                Edges::all(),
+                applied,
+            ),
+            Operator::Resize {
+                start_x,
+                start_y,
+                start_width,
+                start_height,
+                edges,
+                applied,
+                ..
+            } => (
+                (start_x, start_y, start_width, start_height),
+                Edges::from_bits_truncate(edges),
+                applied,
+            ),
+            Operator::None => return None,
+        };
+        let start = Rect::from(content).grow_by(insets);
+        Some((start.drag(edges, applied), start.drag(edges, d)))
     }
 
     /// Check if window is visible on the given output
@@ -774,6 +822,7 @@ impl Window {
             start_y: self.y,
             seat: Some(seat),
             restore: restore.then_some(anchor),
+            applied: (0, 0),
         };
     }
 
@@ -795,6 +844,7 @@ impl Window {
             start_height: self.height,
             edges,
             seat: Some(seat),
+            applied: (0, 0),
         };
 
         if let Some(ref rwm_window) = self.rwm_window {
@@ -814,6 +864,11 @@ impl Window {
 
     /// Apply operation delta
     pub fn apply_op_delta(&mut self, dx: i32, dy: i32) {
+        if let Operator::Move { applied, .. } | Operator::Resize { applied, .. } =
+            &mut self.operator
+        {
+            *applied = (dx, dy);
+        }
         match &self.operator {
             // Maximized or snapped again while being moved — by a key, or by
             // a client that wants to stay maximized — the window keeps its
@@ -887,6 +942,17 @@ impl std::fmt::Debug for Window {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::UiConfig;
+
+    /// A window with server-side decorations at (100, 100), 400x300.
+    fn window() -> Window {
+        let mut w = Window::new(1);
+        w.decoration = Some(WindowDecoration::Ssd);
+        w.set_position(100, 100);
+        w.width = 400;
+        w.height = 300;
+        w
+    }
 
     #[test]
     fn a_window_maximized_during_a_move_stays_put() {
@@ -921,5 +987,32 @@ mod tests {
         assert!(!w.urgent_blink_lit(after));
         assert!(w.urgent_icon_lit(after));
         assert_eq!(w.next_urgent_blink(after), None);
+    }
+
+    #[test]
+    fn operation_frames_of_a_move_go_from_the_last_step() {
+        let ui = UiConfig::default();
+        let mut w = window();
+        assert_eq!(w.operation_frames(&ui, (0, 0)), None);
+
+        let start = Rect::from(w.frame_rect(&ui));
+        w.start_move(Weak::new(), RestoreAnchor::Pointer);
+        w.apply_op_delta(50, 20);
+        assert_eq!(
+            w.operation_frames(&ui, (60, 30)),
+            Some((start.translate(50, 20), start.translate(60, 30)))
+        );
+    }
+
+    #[test]
+    fn operation_frames_of_a_resize_drag_the_grabbed_edges() {
+        let ui = UiConfig::default();
+        let mut w = window();
+        let start = Rect::from(w.frame_rect(&ui));
+        w.start_resize(Weak::new(), Edges::Right.bits());
+        assert_eq!(
+            w.operation_frames(&ui, (10, 5)),
+            Some((start, start.drag(Edges::Right, (10, 5))))
+        );
     }
 }

@@ -85,6 +85,9 @@ cargo build --release
 | `Super+Shift+Return` | Open terminal (foot) |
 | `Super+Space` | Open application launcher (fuzzel) |
 | `Super+l` | Lock the screen (swaylock) |
+| Volume, mute and mic mute keys | Change the volume, mute (wpctl) |
+| Brightness keys | Change the screen brightness (brightnessctl) |
+| Play, next and previous keys | Control media players (playerctl) |
 | `Super+w` | Close focused window |
 | `Super+Tab` | Focus next window |
 | `Super+Shift+Tab` | Focus previous window |
@@ -125,6 +128,17 @@ The other shortcuts keep working while an icon is selected.
 | Drag window edges | Resize window |
 | `Super+Left Drag` | Move window (anywhere) |
 | `Super+Right Drag` | Resize window (anywhere) |
+
+While you move or resize a window, its edges stop at the edges of the screen
+until you drag them 20 pixels further. They only stop as they leave a monitor
+or go under a bar, so a window moved from one monitor to another stops at the
+edge of the one it leaves.
+The `edge_resistance` setting controls the amount of resistance, or turns it off.
+
+```toml
+edge_resistance = 40  # logical pixels
+edge_resistance = 0   # off
+```
 
 ## Multiple Outputs
 
@@ -628,12 +642,35 @@ the `layout` list, counting from 1:
 "Super+F2"             = { switch_layout = 2 }
 ```
 
+The table form also takes a command, as `cmd`. With `repeat = true` a hotkey
+repeats while its keys are held, at the keyboard's `repeat_rate`, like for
+volume and brightness keys. These are the default hotkeys:
+
+```toml
+"XF86AudioRaiseVolume"  = { cmd = "wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+", repeat = true }
+"XF86AudioLowerVolume"  = { cmd = "wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-", repeat = true }
+"XF86AudioMute"         = "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
+"XF86AudioMicMute"      = "wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"
+"XF86MonBrightnessUp"   = { cmd = "brightnessctl set 5%+", repeat = true }
+"XF86MonBrightnessDown" = { cmd = "brightnessctl set 5%-", repeat = true }
+"XF86AudioPlay"         = "playerctl play-pause"
+"XF86AudioNext"         = "playerctl next"
+"XF86AudioPrev"         = "playerctl previous"
+```
+
+Your `[hotkeys]` add to these. A hotkey for the same chord replaces a default,
+and an empty command unbinds it, so the key goes to the focused program:
+
+```toml
+"XF86AudioMute" = ""
+```
+
 Recognized modifiers are `super` (aliases `logo`/`win`/`mod4`), `alt` (`mod1`),
 `ctrl`/`control`, `shift`, `mod3`, and `mod5`. Keys are named by their XKB keysym
 (`i`, `Return`, `space`, `F5`, `XF86AudioRaiseVolume`, …), matched
 case-insensitively — so `Super+I` triggers on the physical `I` key; add `Shift`
 explicitly if you mean the shifted chord. A hotkey naming the same chord as a
-built-in shortcut overrides it.
+built-in shortcut overrides it, or with an empty command unbinds it.
 
 Edits to `[hotkeys]` (and `main_modifier`) take effect on the next `SIGHUP`
 reload — no restart needed; canoe rebinds every seat's shortcuts.
@@ -812,6 +849,8 @@ Missing:
 - foot terminal (for Super+Shift+Return)
 - fuzzel (for Super+Space launcher)
 - swaylock (for Super+L screen lock)
+- wpctl from WirePlumber (for the volume and microphone keys), brightnessctl
+  (for the brightness keys) and playerctl (for the media keys)
 - xdg-desktop-portal-wlr (for screen sharing)
 - A color emoji font such as Noto Color Emoji (optional, for emoji in window titles; without one, emoji are drawn in monochrome if any installed font has them)
 

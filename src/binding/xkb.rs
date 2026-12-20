@@ -18,6 +18,8 @@ pub struct XkbBinding {
     pub action: Action,
     /// Whether this binding is currently enabled
     pub enabled: bool,
+    /// Whether holding the key repeats the action
+    pub repeat: bool,
 }
 
 impl XkbBinding {
@@ -29,11 +31,17 @@ impl XkbBinding {
             event: BindingEvent::Pressed,
             action,
             enabled: false,
+            repeat: false,
         }
     }
 
     pub fn with_event(mut self, event: BindingEvent) -> Self {
         self.event = event;
+        self
+    }
+
+    pub fn with_repeat(mut self, repeat: bool) -> Self {
+        self.repeat = repeat;
         self
     }
 }

@@ -1,9 +1,9 @@
 //! Window shadow rendering.
 
+use super::geometry::Rect;
 use super::render::Renderer;
 use super::scale::{FractionalSurface, Origin, Scale};
 use super::surface::{Decoration, PixelPool, Region, Surface};
-use super::titlebar::Rect;
 use smithay::utils::{Buffer, Rectangle};
 use std::cell::RefCell;
 use std::rc::Rc;

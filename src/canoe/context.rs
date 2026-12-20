@@ -559,10 +559,13 @@ impl Context {
             let action = match &hotkey.action {
                 HotkeyAction::Spawn(argv) => Action::Spawn { argv: argv.clone() },
                 HotkeyAction::SwitchLayout(to) => Action::SwitchLayout { to: *to },
+                // Only keeps the built-in binding of its chord out, above.
+                HotkeyAction::Unbound => continue,
             };
             seat.add_xkb_binding(
                 XkbBinding::new(Mode::Default, hotkey.keysym, hotkey.modifiers, action)
-                    .with_event(BindingEvent::Pressed),
+                    .with_event(BindingEvent::Pressed)
+                    .with_repeat(hotkey.repeat),
             );
         }
     }
@@ -1986,6 +1989,27 @@ impl Context {
         {
             (*start_x, *start_y) = (x, y);
         }
+    }
+
+    /// Applies edge resistance to the move or resize `w` is in.
+    ///
+    /// `(dx, dy)` is how far the pointer has moved since the operation
+    /// began. Returns how far the window should move. Window edges stop at
+    /// the edges of outputs and of the area left free by bars.
+    /// See [`super::edge_resistance`].
+    pub(crate) fn resist_op_delta(&self, w: &Window, dx: i32, dy: i32) -> (i32, i32) {
+        let Some((was, to)) = w.operation_frames(&self.config.ui, (dx, dy)) else {
+            return (dx, dy);
+        };
+        let areas = self
+            .outputs
+            .values()
+            .map(|output| output.borrow())
+            .filter(|output| output.width > 0 && output.height > 0)
+            .flat_map(|output| output.edge_areas());
+        let (back_x, back_y) =
+            super::edge_resistance::resist(was, to, areas, self.config.edge_resistance);
+        (dx + back_x, dy + back_y)
     }
 
     /// Minimize a window. If it had focus, the most recently focused window

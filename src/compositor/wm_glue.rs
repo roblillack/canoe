@@ -1320,7 +1320,7 @@ impl State {
                         content_height,
                     );
                     let drop = scale.px(shadow_shift).min(frame.outer.height - 1).max(0);
-                    let cast = canoe::titlebar::Rect {
+                    let cast = canoe::Rect {
                         y: frame.outer.y + drop,
                         height: frame.outer.height - drop,
                         ..frame.outer
