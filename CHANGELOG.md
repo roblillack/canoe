@@ -48,7 +48,7 @@ While pre-1.0, the minor version is bumped for breaking changes.
   There is 20px of "resistance", then the window is able to move further.
   The same effect occurs on the boundaries of one monitor to the next.
   The `edge_resistance` setting controls the resistance distance in pixels.
-  Setting it to 0 turns edge resistance off entirely.
+  Setting it to 0 turns edge resistance off entirely. (#119)
 
 ### Changed
 
