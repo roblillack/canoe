@@ -20,7 +20,12 @@
   libXi,
   libXrandr,
   xwayland,
+  wireplumber,
+  brightnessctl,
+  playerctl,
   withXwayland ? true,
+  # What the default hotkeys of the volume, brightness and media keys run.
+  withMediaKeyTools ? true,
 }:
 
 let
@@ -37,6 +42,15 @@ let
     libXi
     libXrandr
   ];
+
+  # Looked up on PATH; ones installed on the system come first.
+  runtimePrograms =
+    lib.optional withXwayland xwayland
+    ++ lib.optionals withMediaKeyTools [
+      wireplumber
+      brightnessctl
+      playerctl
+    ];
 in
 rustPlatform.buildRustPackage {
   pname = "canoe";
@@ -77,12 +91,11 @@ rustPlatform.buildRustPackage {
     installManPage canoe.1
   '';
 
-  # Xwayland is looked up on PATH; one installed on the system comes first.
   postFixup = ''
     patchelf --add-rpath ${lib.makeLibraryPath runtimeLibraries} $out/bin/canoe
   ''
-  + lib.optionalString withXwayland ''
-    wrapProgram $out/bin/canoe --suffix PATH : ${lib.makeBinPath [ xwayland ]}
+  + lib.optionalString (runtimePrograms != [ ]) ''
+    wrapProgram $out/bin/canoe --suffix PATH : ${lib.makeBinPath runtimePrograms}
   '';
 
   passthru = {

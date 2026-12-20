@@ -1,0 +1,10 @@
+[keyboard]
+repeat_rate = 10
+repeat_delay = 200
+
+[hotkeys]
+"XF86AudioRaiseVolume" = { cmd = ["sh", "-c", "echo up >> $OUT/volume.log"], repeat = true }
+"XF86AudioMute" = ["sh", "-c", "echo mute >> $OUT/mute.log"]
+"XF86MonBrightnessUp" = { cmd = ["sh", "-c", "echo up >> $OUT/brightness.log"], repeat = true }
+# An empty command unbinds a built-in shortcut: Super+W closes nothing.
+"Super+W" = ""

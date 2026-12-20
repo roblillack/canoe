@@ -28,6 +28,12 @@ While pre-1.0, the minor version is bumped for breaking changes.
 - Icons for minimized windows in `/etc/xdg/canoe/icons/`, or under another
   directory of `XDG_CONFIG_DIRS`. A user's own icon in
   `$XDG_CONFIG_HOME/canoe/icons/` takes precedence over them.
+- The volume, microphone mute, brightness and media keys work out of the box,
+  with `wpctl`, `brightnessctl` and `playerctl`. They are default hotkeys,
+  which `[hotkeys]` now adds to; a hotkey with an empty command unbinds a
+  chord, also of a built-in shortcut. (#143)
+- Hotkeys with `repeat = true` repeat while held:
+  `"XF86AudioRaiseVolume" = { cmd = "...", repeat = true }`. (#143)
 - Canoe tells logind when the session is idle (`IdleHint`), after
   `idle_after` seconds without input (300 by default) while no program holds
   off idling, so logind's `IdleAction` works. (#127)

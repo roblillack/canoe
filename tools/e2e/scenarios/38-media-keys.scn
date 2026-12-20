@@ -1,0 +1,16 @@
+# Media key hotkeys; repeat = true repeats them while held (10/s after 200ms).
+devices
+# Held 750ms: the press, then repeats at 200, 300, ... 700ms: about 7.
+keydown XF86AudioRaiseVolume; sleep 750; keyup XF86AudioRaiseVolume
+# Without repeat, holding runs the command once.
+keydown XF86AudioMute; sleep 750; keyup XF86AudioMute
+# Another key pressed stops the repeat: the press and a repeat or two.
+keydown XF86MonBrightnessUp; sleep 350; key XF86AudioMute; sleep 500; keyup XF86MonBrightnessUp
+sleep 500
+run cd $OUT && wc -l volume.log mute.log brightness.log > counts.txt
+# Super+W is unbound, so the window stays.
+spawn $WLTEST --app-id keep --title keep
+wait-toplevel keep 4000
+key super+w
+sleep 300
+toplevels 01-after-super-w
