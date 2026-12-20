@@ -31,9 +31,9 @@ While pre-1.0, the minor version is bumped for breaking changes.
 - The volume, microphone mute, brightness and media keys work out of the box,
   with `wpctl`, `brightnessctl` and `playerctl`. They are default hotkeys,
   which `[hotkeys]` now adds to; a hotkey with an empty command unbinds a
-  chord, also of a built-in shortcut.
+  chord, also of a built-in shortcut. (#143)
 - Hotkeys with `repeat = true` repeat while held:
-  `"XF86AudioRaiseVolume" = { cmd = "...", repeat = true }`.
+  `"XF86AudioRaiseVolume" = { cmd = "...", repeat = true }`. (#143)
 - Canoe tells logind when the session is idle (`IdleHint`), after
   `idle_after` seconds without input (300 by default) while no program holds
   off idling, so logind's `IdleAction` works. (#127)
