@@ -201,6 +201,7 @@
 #shadows_color = "#00000033"
 #font_name = "sans"             # fontconfig pattern
 #font_size = 15.0
+#menu_font_size = 15.0         # default: font_size (irix: 12)
 # Use "transparent" when a program like swaybg draws the wallpaper; a fill
 # would otherwise cover it after restarting Canoe or plugging in a monitor.
 #desktop_background = "#008080"

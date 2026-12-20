@@ -151,8 +151,14 @@ const BORDER_COLOR: u32 = 0x000000FF;
 const MOTIF_BEVEL: i32 = 2;
 /// The double line under a Motif menu's title: line, gap, line, gap.
 const MOTIF_TITLE_RULE: i32 = 4;
-/// The black outline around an IRIX menu's Motif bevel, in logical pixels.
-const IRIX_OUTLINE: i32 = 1;
+/// The space between an IRIX menu's bevel and its entries, in logical
+/// pixels.
+const IRIX_MARGIN: i32 = 1;
+/// An IRIX menu's separator: a bare etched line between the entries.
+const IRIX_SEPARATOR_HEIGHT: i32 = 2;
+/// Above and below an IRIX menu entry's text: 4Dwm's 20 pixel entries with
+/// its 12 pixel menu font.
+const IRIX_ITEM_PADDING_Y: i32 = 4;
 
 #[derive(Debug, Clone)]
 pub struct MenuTheme {
@@ -200,7 +206,7 @@ impl MenuTheme {
         Self {
             style: ui.style,
             font_name: ui.font_name.clone(),
-            font_size: ui.font_size,
+            font_size: ui.menu_font_size.unwrap_or(ui.font_size),
             bg: ui.menu_bg,
             text: ui.menu_text,
             highlight_bg: ui.menu_highlight_bg,
@@ -223,13 +229,13 @@ impl MenuTheme {
         }
     }
 
-    /// The frame around the rows, in logical pixels: an outline, a Motif
-    /// bevel, or both.
+    /// The frame around the rows, in logical pixels: an outline, or a
+    /// Motif bevel, with IRIX's margin inside.
     fn frame(&self) -> i32 {
         match self.style {
             UiStyle::Win3x => 1,
             UiStyle::Motif => MOTIF_BEVEL,
-            UiStyle::Irix => IRIX_OUTLINE + MOTIF_BEVEL,
+            UiStyle::Irix => MOTIF_BEVEL + IRIX_MARGIN,
         }
     }
 
@@ -586,15 +592,19 @@ fn step_index(current: Option<usize>, len: usize, direction: Direction) -> Optio
 
 fn item_height(theme: &MenuTheme) -> i32 {
     let font_h = theme.font_size.ceil() as i32;
-    (font_h + ITEM_PADDING_Y * 2).max(1)
+    let padding = match theme.style {
+        UiStyle::Win3x | UiStyle::Motif => ITEM_PADDING_Y,
+        UiStyle::Irix => IRIX_ITEM_PADDING_Y,
+    };
+    (font_h + padding * 2).max(1)
 }
 
 /// Height of `item`'s row, in logical pixels.
 fn row_height(item: &MenuItem, theme: &MenuTheme) -> i32 {
-    if item.separator {
-        SEPARATOR_HEIGHT
-    } else {
-        item_height(theme)
+    match (item.separator, theme.style) {
+        (false, _) => item_height(theme),
+        (true, UiStyle::Win3x | UiStyle::Motif) => SEPARATOR_HEIGHT,
+        (true, UiStyle::Irix) => IRIX_SEPARATOR_HEIGHT,
     }
 }
 
@@ -715,7 +725,7 @@ impl WindowMenu {
                 );
             }
             UiStyle::Motif => {
-                let shades = Shades::of(self.theme.bg);
+                let shades = Shades::for_style(self.theme.style, self.theme.bg);
                 motif::panel(
                     &mut renderer,
                     menu,
@@ -724,14 +734,13 @@ impl WindowMenu {
                     &shades,
                 );
             }
+            // The margin inside the bevel keeps a raised entry off it.
             UiStyle::Irix => {
-                let line = geometry.line;
-                let shades = Shades::of(self.theme.bg);
-                draw_border_rect(&mut renderer, menu, line, rgba_to_argb(BORDER_COLOR));
+                let shades = Shades::for_style(self.theme.style, self.theme.bg);
                 motif::panel(
                     &mut renderer,
-                    menu.inset(line),
-                    geometry.border - line,
+                    menu,
+                    geometry.border - geometry.line,
                     Relief::Raised,
                     &shades,
                 );
@@ -900,7 +909,7 @@ fn draw_menu_row(
             } else {
                 ctx.theme.bg
             };
-            let shades = Shades::of(relief_bg);
+            let shades = Shades::for_style(ctx.theme.style, relief_bg);
             renderer.fill_rect(
                 rect.x,
                 rect.y,
@@ -921,7 +930,11 @@ fn draw_menu_row(
     if item.separator {
         let menu = ctx.geometry.menu;
         let line = ctx.geometry.line;
-        let inset = ctx.geometry.border + scale.px(ITEM_PADDING_X / 2);
+        // IRIX's run from margin to margin.
+        let inset = match ctx.theme.style {
+            UiStyle::Win3x | UiStyle::Motif => ctx.geometry.border + scale.px(ITEM_PADDING_X / 2),
+            UiStyle::Irix => ctx.geometry.border,
+        };
         let (x, width) = (menu.x + inset, menu.width - inset * 2);
         match ctx.theme.style {
             UiStyle::Win3x => renderer.fill_rect(
@@ -933,7 +946,7 @@ fn draw_menu_row(
             ),
             // Etched in: a shaded line over a lit one.
             UiStyle::Motif | UiStyle::Irix => {
-                let shades = Shades::of(ctx.theme.bg);
+                let shades = Shades::for_style(ctx.theme.style, ctx.theme.bg);
                 let at = top + height / 2;
                 motif::groove(renderer, true, at, (x, x + width), line, &shades);
             }
@@ -1174,6 +1187,17 @@ pub(crate) mod tests {
         assert_eq!(menu.item_at(20, y(row_h)), Some(0));
         assert_eq!(menu.item_at(20, y(row_h * 2)), None);
         assert_eq!(menu.item_at(20, y(row_h * 2 + SEPARATOR_HEIGHT)), Some(2));
+    }
+
+    /// IRIX 6.5's menus: 20 pixel entries in a 12 pixel font, separated by
+    /// a bare etched line.
+    #[test]
+    fn irix_menus_step_like_irix() {
+        let theme = MenuTheme::from_ui(&UiConfig::for_style(UiStyle::Irix));
+        let separator = MenuItem::icon_entry(1, &IconMenuEntry::Separator);
+        assert_eq!(item_height(&theme), 20);
+        assert_eq!(row_height(&separator, &theme), 2);
+        assert_eq!(theme.frame(), 3);
     }
 
     /// Win3x menus cast the flat L-shaped shadow and beveled menus none,

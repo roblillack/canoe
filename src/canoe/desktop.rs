@@ -704,7 +704,7 @@ fn draw_motif_icon(
     } else {
         (theme.titlebar_bg, theme.text)
     };
-    let shades = Shades::of(bg);
+    let shades = Shades::for_style(theme.style, bg);
     let text_argb = motif::argb(text);
     let color_glyphs = if highlighted {
         ColorGlyphs::Natural

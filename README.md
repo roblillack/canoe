@@ -696,7 +696,9 @@ Colors accept `#RGB`, `#RRGGBB`, `#RRGGBBAA`, or `transparent`.
   minimized windows become boxed icons with their label underneath.
 - `"irix"`: IRIX's 4Dwm. Motif's bevels, softened by a half-shaded second
   line and outlined in black, around titlebars in a bold italic font whose
-  buttons cast shadows. Menus and icons are drawn as Motif's.
+  buttons cast shadows. Menus are IRIX 6.5's: a bevel with the raised entry
+  a pixel inside it, and bare etched lines between groups. Icons are drawn
+  as Motif's.
 
 ```toml
 [ui]
@@ -707,7 +709,10 @@ Each style comes with its own defaults for the other `[ui]` settings, so
 `style = "motif"` alone gives mwm's cadet blue focused window, light gray for
 everything else, a slate desktop and a 12 pixel font, and `style = "irix"`
 4Dwm's tan focused window, gray frames and icons, light gray menus, a blue
-desktop and a 14 pixel bold italic font (`"sans:bold:italic"`). Any setting
+desktop and a 14 pixel bold italic font (`"sans:bold:italic"`), 12 pixels in
+menus. These are IRIX 6.5's colors as SGI's displays showed them, which is
+lighter than what IRIX stored for them (#808080 showed as #AAAAAA), since
+SGI's graphics corrected them for a gamma of 1.7 on their way to the screen. Any setting
 next to the style changes that default, wherever it stands in the table.
 
 The Motif and IRIX styles shade their bevels from a single color, as Motif
@@ -751,6 +756,7 @@ shadows_inactive_size = 12      # soft shadow size for non-focused windows
 shadows_color = "#00000033"     # shadow color used for the soft drop shadow
 font_name = "Sans"
 font_size = 15.0
+menu_font_size = 13.0           # optional; defaults to font_size (irix: 12)
 desktop_background = "#101010"
 desktop_menu = true             # set to false to let clicks on the empty desktop reach a wallpaper client
 icons_enabled = true            # set to false to hide minimized-window icons on the desktop

@@ -7,7 +7,7 @@ use super::render::{ColorGlyphs, Renderer};
 use super::titlebar::{
     center_title, layout_buttons, FramePaint, FrameRects, FrameStyle, TitlebarButton,
 };
-use crate::config::TitleAlign;
+use crate::config::{TitleAlign, UiStyle};
 
 /// A background and the two shades a Motif bevel on it is drawn in, as
 /// 0xRRGGBBAA.
@@ -29,6 +29,15 @@ enum Toward {
 use Toward::{Darker, Lighter};
 
 impl Shades {
+    /// The shades `style` bevels `bg` in: IRIX's as its display showed
+    /// them, the others' as Motif derives them.
+    pub fn for_style(style: UiStyle, bg: u32) -> Self {
+        match style {
+            UiStyle::Irix => super::irix::shades(bg),
+            UiStyle::Win3x | UiStyle::Motif => Self::of(bg),
+        }
+    }
+
     /// The shades Motif derives from `bg` (`XmeGetDefaultColors`), so a
     /// frame looks like mwm's in whatever color it is given.
     pub fn of(bg: u32) -> Self {
