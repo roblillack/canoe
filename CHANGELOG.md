@@ -73,6 +73,9 @@ While pre-1.0, the minor version is bumped for breaking changes.
   until the window is focused. X11 programs asking for attention (the
   urgency hint of `WM_HINTS`, or `_NET_WM_STATE_DEMANDS_ATTENTION`) get the
   same. (#142)
+- A minimized window moves below all shown windows in the window list and
+  Super+Tab, above the windows minimized before it, so switching reaches it
+  only after the windows still on screen.
 
 ### Fixed
 
