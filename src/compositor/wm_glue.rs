@@ -1364,7 +1364,9 @@ impl State {
                 // Extract window data before borrowing titlebar
                 let width = w.width;
                 let title = w.title.clone();
-                let is_focused = focused_window == Some(window_id);
+                // An urgent window's titlebar blinks as if focused.
+                let is_focused = focused_window == Some(window_id)
+                    || w.urgent_blink_lit(std::time::Instant::now());
                 let is_maximized = w.maximized;
                 let show_minimize = w.has_minimize_button();
                 let show_maximize = w.has_maximize_button();

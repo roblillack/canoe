@@ -734,6 +734,11 @@ impl State {
             return;
         }
 
+        if pressed {
+            if let Some(surface) = pointer.current_focus() {
+                self.note_user_input(&surface);
+            }
+        }
         pointer.button(self, &event);
         pointer.frame(self);
     }

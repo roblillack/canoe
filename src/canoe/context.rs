@@ -113,6 +113,10 @@ pub struct Context {
     /// Items picked from icons' menus (xx-iconlet-v1), with the client's
     /// ids of them, to be sent to the windows' clients.
     pub icon_menu_actions: Vec<(WindowId, u32)>,
+    /// Commands the user started, for the compositor to run with an
+    /// activation token: the windows they open, or ask a running instance
+    /// to bring back, come up.
+    pub launches: Vec<Vec<String>>,
 
     // Configuration
     pub config: Config,
@@ -228,6 +232,7 @@ impl Context {
             show_desktop: None,
             iconlet_activations: Vec::new(),
             icon_menu_actions: Vec::new(),
+            launches: Vec::new(),
 
             config: load_config(skip_config),
             skip_config,
@@ -750,6 +755,10 @@ impl Context {
         self.focus_stack.retain(|&id| id != window_id);
         self.focus_stack.insert(0, window_id);
         self.focused_window = Some(window_id);
+        // The user has seen it now.
+        if let Some(window) = self.windows.get(&window_id) {
+            window.borrow_mut().urgent_since = None;
+        }
 
         // Actually focus the window via seat
         if let (Some(window), Some(seat_id)) = (self.windows.get(&window_id), self.current_seat) {
@@ -852,16 +861,16 @@ impl Context {
                 }
             }
             Action::Spawn { argv } => {
-                self.spawn(&argv);
+                self.launches.push(argv);
             }
             Action::SpawnShell { cmd } => {
-                self.spawn_shell(&cmd);
+                self.launches.push(shell_argv(&cmd));
             }
             Action::SpawnLauncher => {
-                self.spawn(&self.config.launcher_cmd);
+                self.launches.push(self.config.launcher_cmd.clone());
             }
             Action::SpawnTerminal => {
-                self.spawn(&self.config.terminal_cmd);
+                self.launches.push(self.config.terminal_cmd.clone());
             }
             Action::SpawnLock => {
                 self.pending_lock = true;
@@ -1045,6 +1054,13 @@ impl Context {
 
     /// Spawn a command
     pub fn spawn(&self, argv: &[String]) {
+        self.spawn_with_token(argv, None);
+    }
+
+    /// Spawn a command the user started, with the xdg-activation token
+    /// for the window it opens or asks to be activated, as launchers pass
+    /// one (and the startup id X11 programs take).
+    pub fn spawn_with_token(&self, argv: &[String], activation_token: Option<&str>) {
         if argv.is_empty() {
             return;
         }
@@ -1073,6 +1089,13 @@ impl Context {
         if let Some(size) = theme.size {
             cmd.env("XCURSOR_SIZE", size.to_string());
         }
+        // Not passed on from our own environment: a token is good once.
+        cmd.env_remove("XDG_ACTIVATION_TOKEN");
+        cmd.env_remove("DESKTOP_STARTUP_ID");
+        if let Some(token) = activation_token {
+            cmd.env("XDG_ACTIVATION_TOKEN", token);
+            cmd.env("DESKTOP_STARTUP_ID", token);
+        }
 
         // Its own session, so it outlives us. Everything else is prepared
         // before the fork: canoe has threads (the GL driver's, at least),
@@ -1094,7 +1117,7 @@ impl Context {
 
     /// Spawn a shell command
     pub fn spawn_shell(&self, cmd: &str) {
-        self.spawn(&["sh".to_string(), "-c".to_string(), cmd.to_string()]);
+        self.spawn(&shell_argv(cmd));
     }
 
     /// Make `output_id` the output new windows open on: focus its topmost
@@ -3613,8 +3636,9 @@ impl Context {
 
         // Collect window data into a temp vec to avoid holding borrow of self.windows
         // while calling self.get_icon.
+        let now = std::time::Instant::now();
         #[allow(clippy::type_complexity)]
-        let mut entries: Vec<((bool, u64), WindowId, String, Option<String>, bool)> = self
+        let mut entries: Vec<((bool, u64), WindowId, String, Option<String>, bool, bool)> = self
             .windows
             .iter()
             .filter_map(|(&window_id, window)| {
@@ -3640,7 +3664,14 @@ impl Context {
                     .unwrap_or_else(|| format!("Window {}", window_id));
                 let app_id = w.app_id.clone();
                 let order = (!w.iconlet, w.minimize_seq);
-                Some((order, window_id, title, app_id, w.icon_surface))
+                Some((
+                    order,
+                    window_id,
+                    title,
+                    app_id,
+                    w.icon_surface,
+                    w.urgent_icon_lit(now),
+                ))
             })
             .collect();
         drop(output_ref);
@@ -3649,7 +3680,7 @@ impl Context {
 
         entries
             .into_iter()
-            .map(|(_, window_id, title, app_id, client_drawn)| {
+            .map(|(_, window_id, title, app_id, client_drawn, lit)| {
                 let icon = if client_drawn {
                     None
                 } else {
@@ -3661,6 +3692,7 @@ impl Context {
                     app_id,
                     icon,
                     client_drawn,
+                    lit,
                 }
             })
             .collect()
@@ -4630,6 +4662,10 @@ impl Default for Context {
 }
 
 /// Calculate resize edges based on pointer position
+fn shell_argv(cmd: &str) -> Vec<String> {
+    vec!["sh".to_string(), "-c".to_string(), cmd.to_string()]
+}
+
 fn calculate_resize_edges(window: &Window, px: i32, py: i32) -> u32 {
     let cx = window.x + window.width / 2;
     let cy = window.y + window.height / 2;
@@ -5087,6 +5123,41 @@ mod tests {
         ctx.hide_window(11);
         assert_eq!(ctx.focused_window, Some(12));
         assert!(!ctx.icon_focus_until_release);
+    }
+
+    #[test]
+    fn focusing_an_urgent_window_ends_its_urgency() {
+        let mut ctx = context_with_output_ids(&[1]);
+        add_stacked_window(&mut ctx, 10, 1, false);
+        add_stacked_window(&mut ctx, 11, 1, false);
+        ctx.focus(10);
+        ctx.windows[&11].borrow_mut().urgent_since = Some(std::time::Instant::now());
+
+        ctx.focus(10);
+        assert!(ctx.windows[&11].borrow().urgent_since.is_some());
+        ctx.focus(11);
+        assert!(ctx.windows[&11].borrow().urgent_since.is_none());
+    }
+
+    #[test]
+    fn commands_the_user_starts_wait_for_an_activation_token() {
+        let mut ctx = context_with_output_ids(&[1]);
+        ctx.execute_action(
+            Action::Spawn {
+                argv: vec!["bitwarden-desktop".into()],
+            },
+            1,
+        );
+        ctx.execute_action(
+            Action::SpawnShell {
+                cmd: "fuzzel".into(),
+            },
+            1,
+        );
+        assert_eq!(
+            ctx.launches,
+            vec![vec!["bitwarden-desktop".to_string()], shell_argv("fuzzel"),]
+        );
     }
 
     fn add_app_window(ctx: &mut Context, id: WindowId, output_id: OutputId, app_id: &str) {
