@@ -2033,6 +2033,7 @@ impl Context {
             }
             w.hide();
         }
+        self.sink_below_shown_windows(window_id);
         self.mark_all_desktops_dirty();
         if !was_focused {
             return;
@@ -2052,6 +2053,19 @@ impl Context {
                     .and_then(|w| w.borrow().output.as_ref().and_then(|o| o.upgrade()))
             });
         self.focus_next_visible_on(output);
+    }
+
+    /// Move a window just minimized below every shown window in the stack,
+    /// but above the windows minimized before it, so switching windows
+    /// reaches it only after all those still on screen.
+    fn sink_below_shown_windows(&mut self, window_id: WindowId) {
+        if !self.windows.contains_key(&window_id) {
+            return;
+        }
+        self.focus_stack.retain(|&id| id != window_id);
+        let shown = |id: &WindowId| self.windows.get(id).is_some_and(|w| !w.borrow().hidden);
+        let at = self.focus_stack.iter().rposition(shown).map_or(0, |i| i + 1);
+        self.focus_stack.insert(at, window_id);
     }
 
     /// Minimize every shown window of `window_id`'s application on all
@@ -5123,6 +5137,25 @@ mod tests {
         ctx.hide_window(11);
         assert_eq!(ctx.focused_window, Some(12));
         assert!(!ctx.icon_focus_until_release);
+    }
+
+    #[test]
+    fn minimizing_sinks_a_window_below_the_shown_ones() {
+        let mut ctx = context_with_output_ids(&[1]);
+        add_stacked_window(&mut ctx, 10, 1, false);
+        add_stacked_window(&mut ctx, 11, 1, false);
+        add_stacked_window(&mut ctx, 12, 1, false);
+        add_stacked_window(&mut ctx, 13, 1, true);
+        ctx.focus(10);
+
+        ctx.hide_window(10);
+        assert_eq!(ctx.focus_stack, vec![11, 12, 10, 13]);
+
+        // The latest minimized window is the topmost of them.
+        ctx.hide_window(12);
+        assert_eq!(ctx.focus_stack, vec![11, 12, 10, 13]);
+        ctx.hide_window(11);
+        assert_eq!(ctx.focus_stack, vec![11, 12, 10, 13]);
     }
 
     #[test]
