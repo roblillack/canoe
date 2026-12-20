@@ -396,16 +396,15 @@ pub(super) fn update_titlebar_hover_from_surface(
     };
     let mut w = window.borrow_mut();
     let ui = &context.config.ui;
-    let titlebar_height = canoe::titlebar::titlebar_height(ui);
     let border_width = canoe::titlebar::border_width(ui, w.frame_style());
     let show_min = w.has_minimize_button();
     let show_max = w.has_maximize_button();
     let new_hover = canoe::titlebar::button_at(
+        ui,
         w.width,
         border_width,
         local_x,
         local_y,
-        titlebar_height,
         show_min,
         show_max,
     );
@@ -451,11 +450,11 @@ pub(super) fn update_titlebar_hover_from_global(
     let show_min = w.has_minimize_button();
     let show_max = w.has_maximize_button();
     let new_hover = canoe::titlebar::button_at(
+        &context.config.ui,
         win_w,
         border_width,
         local_x,
         local_y,
-        titlebar_height,
         show_min,
         show_max,
     );
@@ -794,13 +793,16 @@ pub(super) fn render_desktop_surface(state: &mut State, output_id: canoe::Output
     ) = {
         let mut context = state.context.borrow_mut();
         let ui = &context.config.ui;
+        let (highlight_bg, highlight_text) = ui.icons_highlight();
         let icon_theme = canoe::IconTheme {
+            style: ui.style,
             text: ui.icons_text.unwrap_or(ui.menu_text),
-            highlight_bg: ui.icons_highlight_bg.unwrap_or(ui.menu_highlight_bg),
-            highlight_text: ui.icons_highlight_text.unwrap_or(ui.menu_highlight_text),
+            highlight_bg,
+            highlight_text,
             titlebar_bg: ui.titlebar_bg_inactive,
             titlebar_text: ui.titlebar_text_inactive,
             border: 0x404040FF,
+            padding: ui.icons_padding,
         };
         let font_name = ui.font_name.clone();
         let font_size = ui.font_size;

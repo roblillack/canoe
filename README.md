@@ -12,6 +12,8 @@ A stacking Wayland compositor and window manager, written in Rust on top of
   app that leaves its decorations to the window manager (apps that only draw
   their own, like libadwaita's, keep them; so do apps that ask to, like
   Chromium without the system titlebar)
+- Two styles for frames, menus and desktop icons: Windows 3.x (the default)
+  and the Motif window manager's
 - Titlebar/edge window movement and resizing (Super+Drag anywhere)
 - Multihead support (focus/send windows across outputs, windows follow
   output layout and resolution changes, and move off unplugged outputs)
@@ -682,11 +684,46 @@ reload — no restart needed; canoe rebinds every seat's shortcuts.
 UI options live under the `[ui]` table and let you tune borders, titlebars, and menu colors.
 Colors accept `#RGB`, `#RRGGBB`, `#RRGGBBAA`, or `transparent`.
 
+#### Styles
+
+`style` picks how window frames, menus and desktop icons are drawn:
+
+- `"win3x"` (the default): Windows 3.x, with flat titlebars between square
+  buttons and a three-layer border.
+- `"motif"`: the Motif window manager (mwm). Everything is raised or sunk in
+  bevels, frames have resize handles cut into their corners, the selected
+  menu entry is raised instead of colored, menus cast no shadow, and
+  minimized windows become boxed icons with their label underneath.
+
+```toml
+[ui]
+style = "motif"
+```
+
+Each style comes with its own defaults for the other `[ui]` settings, so
+`style = "motif"` alone gives mwm's cadet blue focused window, light gray for
+everything else, a slate desktop and a 12 pixel font. Any setting next to it
+changes that default, wherever it stands in the table.
+
+The Motif style shades its bevels from a single color, as Motif does: the
+frame and titlebar take `titlebar_bg_active` or `titlebar_bg_inactive`, menus
+`menu_bg` (and the selected entry `menu_highlight_bg`), and icons
+`titlebar_bg_inactive` (the selected one `icons_highlight_bg`, defaulting to
+`titlebar_bg_active`). The screen sharing picker marks its choice in
+`titlebar_bg_active`, too. `border_active`, `border_inactive` and the
+`button_*` colors are not used. `icons_padding` sets the space between an
+icon's image and the well around it: 1 pixel by default, as in mwm, and more
+for larger boxes. Drag a frame's corner handle, as far as the grooves in
+the frame, to resize from that corner.
+
+#### All settings
+
 Sizes (borders, shadows, fonts) are given in logical pixels. They scale with the
 display's (fractional) scale and are drawn crisply at its native resolution.
 
 ```toml
 [ui]
+style = "win3x"                 # or "motif"; changes the defaults of all settings below
 border_width = 10
 border_active = { outer = "#FFD000", mid = "#000000", inner = "#FFD000" }
 border_inactive = { outer = "#000000", mid = "#000000", inner = "#000000" }
@@ -702,8 +739,8 @@ menu_highlight_text = "#000000"
 button_bg = "#202020"
 button_highlight = "#FFD000"
 button_shadow = "#000000"
-shadows_enabled = true          # master toggle; when false menus fall back to a flat L-shape
-shadows_active_size = 25        # soft shadow size for the focused window (and menus)
+shadows_enabled = true          # window shadows; menus always cast a flat L-shape
+shadows_active_size = 25        # soft shadow size for the focused window
 shadows_inactive_size = 12      # soft shadow size for non-focused windows
 shadows_color = "#00000033"     # shadow color used for the soft drop shadow
 font_name = "Sans"
@@ -714,8 +751,9 @@ icons_enabled = true            # set to false to hide minimized-window icons on
 icons_font_name = "Sans"        # optional; defaults to a regular-weight variant of font_name
 icons_font_size = 12.0          # optional; defaults to font_size * 0.80
 icons_text = "#FFFFFF"          # optional; defaults to menu_text
-icons_highlight_bg = "#FFD000"  # optional; defaults to menu_highlight_bg
-icons_highlight_text = "#000000" # optional; defaults to menu_highlight_text
+icons_highlight_bg = "#FFD000"  # optional; defaults to menu_highlight_bg (motif: titlebar_bg_active)
+icons_highlight_text = "#000000" # optional; defaults to menu_highlight_text (motif: titlebar_text_active)
+icons_padding = 1               # motif only: between an icon's image and its well; more makes larger boxes
 animations_enabled = true       # set to false to make windows jump into place
 animations_duration = 150       # milliseconds; 0 also turns animations off
 ```

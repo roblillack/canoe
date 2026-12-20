@@ -5,10 +5,13 @@ use resvg::{tiny_skia, usvg};
 use std::rc::Rc;
 
 use super::app_info::xdg_data_dirs;
+use super::geometry::Rect;
+use super::motif::{self, Relief, Shades};
 use super::render::{ColorGlyphs, Renderer};
 use super::scale::{FractionalSurface, Origin, Scale};
 use super::surface::{Buffer, LayerSurface, Region, Surface};
 use super::{OutputId, WindowId};
+use crate::config::UiStyle;
 
 // Icon layout constants (logical pixels)
 pub const ICON_SIZE: i32 = 48;
@@ -18,6 +21,52 @@ const ICON_CELL_HEIGHT: i32 = 72;
 const ICON_MARGIN: i32 = 5;
 /// How far the selected label's background reaches past the text.
 const LABEL_MARGIN: i32 = 3;
+
+/// Between the Motif style's boxes, across as well as up, and from the
+/// screen's edges.
+const MOTIF_ICON_GAP: i32 = 9;
+
+/// The parts of a Motif icon's box, in buffer pixels: from the outside, a
+/// raised bevel and the box's color, a well one bevel sunken and one
+/// raised, `padding` of the box's color and the image; below it a groove
+/// and the label. Bevels and lines round to whole device pixels on their
+/// own, so the box is measured here rather than scaled as a whole.
+struct MotifBox {
+    thin: i32,
+    thick: i32,
+    line: i32,
+    pad: i32,
+    /// From the well to the box's edge: the box's color and its bevel.
+    around: i32,
+    label_h: i32,
+    /// From the box's left and top edges to the image.
+    image_inset: i32,
+    width: i32,
+    height: i32,
+}
+
+impl MotifBox {
+    fn new(scale: &Scale, padding: i32) -> Self {
+        let (thin, thick, line) = (scale.bevel(1), scale.bevel(2), scale.line());
+        let pad = scale.px(padding);
+        let around = scale.px(2) + thick;
+        let label_h = scale.px(ICON_LABEL_HEIGHT);
+        let icon_px = scale.px(ICON_SIZE);
+        let image_inset = around + 2 * thin + pad;
+        let below_image = pad + 2 * thin + scale.px(2) + 2 * line + label_h + thick;
+        Self {
+            thin,
+            thick,
+            line,
+            pad,
+            around,
+            label_h,
+            image_inset,
+            width: icon_px + 2 * image_inset,
+            height: image_inset + icon_px + below_image,
+        }
+    }
+}
 
 /// Data for a minimized window icon.
 pub struct DesktopIcon {
@@ -38,6 +87,9 @@ struct DesktopIconLayout {
     y: i32,
     width: i32,
     height: i32,
+    /// Where the icon's image goes.
+    image_x: i32,
+    image_y: i32,
 }
 
 /// Desktop surface with minimized window icons.
@@ -201,24 +253,50 @@ impl DesktopSurface {
         }
 
         // Compute icon grid layout (bottom-left, left-to-right, then
-        // bottom-to-top), in logical pixels taken to buffer pixels.
-        let cell_w = scale.px(ICON_CELL_WIDTH);
-        let cell_h = scale.px(ICON_CELL_HEIGHT);
-        let cols = ((buf_w - scale.px(ICON_MARGIN * 2)) / cell_w.max(1)).max(1);
+        // bottom-to-top), in buffer pixels. The cells, and where the image
+        // sits in one, from its top left.
+        let icon_px = scale.px(ICON_SIZE);
+        let margin = scale.px(ICON_MARGIN);
+        let (cell_w, cell_h, image_x, image_y) = match theme.style {
+            UiStyle::Win3x => {
+                let cell_w = scale.px(ICON_CELL_WIDTH);
+                (
+                    cell_w,
+                    scale.px(ICON_CELL_HEIGHT),
+                    (cell_w - icon_px) / 2,
+                    0,
+                )
+            }
+            UiStyle::Motif => {
+                // Each cell holds a box and a gap. The box sits as far from
+                // the cell's left and bottom as the gap is wide, less the
+                // margin, so the corner one is a gap from both screen edges.
+                let motif = MotifBox::new(&scale, theme.padding);
+                let gap = scale.px(MOTIF_ICON_GAP);
+                let (cell_w, cell_h) = (motif.width + gap, motif.height + gap);
+                let offset = (gap - margin).max(0);
+                let image_x = offset + motif.image_inset;
+                let image_y = cell_h - offset - motif.height + motif.image_inset;
+                (cell_w, cell_h, image_x, image_y)
+            }
+        };
+        let cols = ((buf_w - 2 * margin) / cell_w.max(1)).max(1);
         self.icon_cols = cols;
 
         let mut layouts = Vec::with_capacity(desktop_icons.len());
         for (i, icon) in desktop_icons.iter().enumerate() {
             let col = i as i32 % cols;
             let row = i as i32 / cols;
-            let x = scale.px(ICON_MARGIN + col * ICON_CELL_WIDTH);
-            let y = buf_h - scale.px(ICON_MARGIN + ICON_CELL_HEIGHT + row * ICON_CELL_HEIGHT);
+            let x = margin + col * cell_w;
+            let y = buf_h - margin - (row + 1) * cell_h;
             layouts.push(DesktopIconLayout {
                 window_id: icon.window_id,
                 x,
                 y,
                 width: cell_w,
                 height: cell_h,
+                image_x: x + image_x,
+                image_y: y + image_y,
             });
         }
         self.icons = layouts;
@@ -251,6 +329,27 @@ impl DesktopSurface {
                 let icon = &desktop_icons[i];
                 let layout = &self.icons[i];
                 let is_selected = selected == Some(icon.window_id);
+                if theme.style == UiStyle::Motif {
+                    let label = IconLabel {
+                        font_name: label_font_name,
+                        font_size: label_font_size,
+                    };
+                    let letter = IconLabel {
+                        font_name,
+                        font_size,
+                    };
+                    draw_motif_icon(
+                        &mut renderer,
+                        icon,
+                        layout,
+                        is_selected,
+                        theme,
+                        &scale,
+                        label,
+                        letter,
+                    );
+                    continue;
+                }
                 let highlighted = is_selected || icon.lit;
                 let color_glyphs = if highlighted {
                     ColorGlyphs::Natural
@@ -408,8 +507,8 @@ impl DesktopSurface {
         self.icons
             .iter()
             .map(|layout| {
-                let x = layout.x + (layout.width - icon_px) / 2;
-                (layout.window_id, (x, layout.y, icon_px, icon_px))
+                let rect = (layout.image_x, layout.image_y, icon_px, icon_px);
+                (layout.window_id, rect)
             })
             .collect()
     }
@@ -534,12 +633,152 @@ pub fn regular_weight_font_query(base: Option<&str>) -> String {
 
 /// Theme colors for desktop icons (extracted from UiConfig).
 pub struct IconTheme {
+    pub style: UiStyle,
     pub text: u32,
     pub highlight_bg: u32,
     pub highlight_text: u32,
     pub titlebar_bg: u32,
     pub titlebar_text: u32,
     pub border: u32,
+    /// Between a boxed icon's image and its well, in logical pixels.
+    pub padding: i32,
+}
+
+/// A font for text on an icon.
+#[derive(Clone, Copy)]
+struct IconLabel<'a> {
+    font_name: Option<&'a str>,
+    font_size: f32,
+}
+
+/// Draw an icon as mwm does: the image in a well in a raised box, its label
+/// below a groove. The selected icon, and one asking for attention, take
+/// the highlight colors; the selected one's label grows to show more of the
+/// title.
+#[allow(clippy::too_many_arguments)]
+fn draw_motif_icon(
+    renderer: &mut Renderer,
+    icon: &DesktopIcon,
+    layout: &DesktopIconLayout,
+    is_selected: bool,
+    theme: &IconTheme,
+    scale: &Scale,
+    label: IconLabel<'_>,
+    letter: IconLabel<'_>,
+) {
+    let highlighted = is_selected || icon.lit;
+    let (bg, text) = if highlighted {
+        (theme.highlight_bg, theme.highlight_text)
+    } else {
+        (theme.titlebar_bg, theme.text)
+    };
+    let shades = Shades::of(bg);
+    let text_argb = motif::argb(text);
+    let color_glyphs = if highlighted {
+        ColorGlyphs::Natural
+    } else {
+        ColorGlyphs::Tinted
+    };
+    let MotifBox {
+        thin,
+        thick,
+        line,
+        pad,
+        around,
+        label_h,
+        ..
+    } = MotifBox::new(scale, theme.padding);
+    let icon_px = scale.px(ICON_SIZE);
+    let image = Rect {
+        x: layout.image_x,
+        y: layout.image_y,
+        width: icon_px,
+        height: icon_px,
+    };
+    let raised = image.inset(-(pad + thin));
+    let well = raised.inset(-thin);
+    let groove_y = well.bottom() + scale.px(2) + line;
+    let label_y = groove_y + line;
+    let frame = Rect::from_edges(
+        well.x - around,
+        well.y - around,
+        well.right() + around,
+        label_y + label_h + thick,
+    );
+
+    motif::panel(renderer, frame, thick, Relief::Raised, &shades);
+    motif::bevel(renderer, well, thin, Relief::Sunken, &shades);
+    motif::bevel(renderer, raised, thin, Relief::Raised, &shades);
+    motif::groove(
+        renderer,
+        true,
+        groove_y,
+        (frame.x + thick, frame.right() - thick),
+        line,
+        &shades,
+    );
+
+    if icon.client_drawn {
+        // The compositor draws the client's icon surface here.
+    } else if let Some(pixmap) = icon.icon.as_ref() {
+        renderer.blit_pixmap(pixmap, image.x, image.y);
+    } else {
+        let first: String = icon
+            .title
+            .chars()
+            .next()
+            .unwrap_or('?')
+            .to_uppercase()
+            .collect();
+        let font_px = scale.px_f(letter.font_size);
+        let width = super::font::measure_text(letter.font_name, font_px, &first)
+            .map_or(image.width, |w| (w.ceil() as i32).min(image.width));
+        renderer.render_text(
+            &first,
+            image.x + (image.width - width) / 2,
+            image.y,
+            width,
+            image.height,
+            scale.factor(),
+            text_argb,
+            color_glyphs,
+            letter.font_size,
+            letter.font_name,
+            0,
+        );
+    }
+
+    // The label, in the box or, selected, in a panel as wide as it needs.
+    let margin = scale.px(LABEL_MARGIN);
+    let inner = frame.width - 2 * (thick + margin);
+    let max_w = if is_selected { icon_px * 5 } else { inner };
+    let font_px = scale.px_f(label.font_size);
+    let title = truncate_with_ellipsis(&icon.title, max_w, label.font_name, font_px);
+    let text_w = super::font::measure_text(label.font_name, font_px, &title).unwrap_or(0.0) as i32;
+    let center_x = frame.x + frame.width / 2;
+    if text_w > inner {
+        let width = text_w + 2 * (thick + margin);
+        let panel = Rect::from_edges(
+            center_x - width / 2,
+            groove_y - line,
+            center_x - width / 2 + width,
+            frame.bottom(),
+        );
+        motif::panel(renderer, panel, thick, Relief::Raised, &shades);
+    }
+    renderer.render_text(
+        &title,
+        center_x - text_w / 2,
+        label_y,
+        text_w.max(1),
+        label_h,
+        scale.factor(),
+        text_argb,
+        color_glyphs,
+        label.font_size,
+        label.font_name,
+        0,
+    );
 }
 
 /// Return `text` shortened with a trailing `…` so its rendered width fits

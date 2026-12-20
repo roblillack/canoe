@@ -78,6 +78,20 @@ pub enum WindowDecoration {
     Ssd,
 }
 
+/// How window frames, menus and desktop icons look. A style also brings its
+/// own defaults for the other `[ui]` settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UiStyle {
+    /// Windows 3.x: flat titlebars between square buttons, framed by a
+    /// three-layer border.
+    #[default]
+    Win3x,
+    /// The Motif window manager: everything raised or sunk in bevels shaded
+    /// from its own color, with resize handles cut into the frame's corners.
+    Motif,
+}
+
 /// Where the title sits in a window's titlebar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -149,6 +163,7 @@ impl XCursorTheme {
 /// UI theme configuration
 #[derive(Debug, Clone)]
 pub struct UiConfig {
+    pub style: UiStyle,
     pub border_width: i32,
     pub border_active: BorderLayers,
     pub border_inactive: BorderLayers,
@@ -204,6 +219,9 @@ pub struct UiConfig {
     /// Text color for the selected icon and its label. When `None`, falls
     /// back to [`UiConfig::menu_highlight_text`].
     pub icons_highlight_text: Option<u32>,
+    /// With the Motif style, the space between an icon's image and the well
+    /// around it, which makes the icon's box larger.
+    pub icons_padding: i32,
     /// Whether windows glide and stretch into place when they are
     /// maximized, snapped or restored.
     pub animations_enabled: bool,
@@ -214,8 +232,61 @@ pub struct UiConfig {
 /// Longest animation duration accepted from the config file, in
 /// milliseconds.
 const MAX_ANIMATION_DURATION: u32 = 5000;
+/// The most [`UiConfig::icons_padding`] takes, in logical pixels.
+const MAX_ICONS_PADDING: i32 = 64;
 
 impl UiConfig {
+    /// The defaults of `style`.
+    pub fn for_style(style: UiStyle) -> Self {
+        match style {
+            UiStyle::Win3x => Self::default(),
+            UiStyle::Motif => Self::motif(),
+        }
+    }
+
+    /// mwm's look: cadet blue for the focused window, light gray for the
+    /// rest and for menus, and a smaller font, which makes for mwm's 18
+    /// pixel titlebar.
+    fn motif() -> Self {
+        Self {
+            style: UiStyle::Motif,
+            border_width: 7,
+            titlebar_text_active: 0xFFFFFFFF,
+            titlebar_text_inactive: 0x000000FF,
+            titlebar_bg_active: 0x5F9EA0FF,
+            titlebar_bg_inactive: 0xD3D3D3FF,
+            menu_bg: 0xD3D3D3FF,
+            menu_text: 0x000000FF,
+            // A Motif menu raises the selected entry instead of coloring it.
+            menu_highlight_bg: 0xD3D3D3FF,
+            menu_highlight_text: 0x000000FF,
+            font_size: 12.0,
+            desktop_background: 0x506070FF,
+            ..Self::default()
+        }
+    }
+
+    /// The background and text color that mark what is selected: a
+    /// highlighted menu entry's, or with the Motif style, whose menus raise
+    /// their selection instead of coloring it, the focused window's
+    /// titlebar's.
+    pub fn accent(&self) -> (u32, u32) {
+        match self.style {
+            UiStyle::Win3x => (self.menu_highlight_bg, self.menu_highlight_text),
+            UiStyle::Motif => (self.titlebar_bg_active, self.titlebar_text_active),
+        }
+    }
+
+    /// The background and text of the selected desktop icon: unless set,
+    /// the [accent](Self::accent) colors.
+    pub fn icons_highlight(&self) -> (u32, u32) {
+        let (bg, text) = self.accent();
+        (
+            self.icons_highlight_bg.unwrap_or(bg),
+            self.icons_highlight_text.unwrap_or(text),
+        )
+    }
+
     /// How long window animations take, or `None` if they are off.
     pub fn animation_duration(&self) -> Option<std::time::Duration> {
         (self.animations_enabled && self.animations_duration > 0)
@@ -226,6 +297,7 @@ impl UiConfig {
 impl Default for UiConfig {
     fn default() -> Self {
         Self {
+            style: UiStyle::Win3x,
             border_width: 5,
             border_active: BorderLayers::default(),
             border_inactive: BorderLayers::default(),
@@ -255,6 +327,7 @@ impl Default for UiConfig {
             icons_text: None,
             icons_highlight_bg: None,
             icons_highlight_text: None,
+            icons_padding: 1,
             animations_enabled: true,
             animations_duration: 150,
         }
@@ -827,6 +900,7 @@ struct RuleFile {
 
 #[derive(Debug, Deserialize)]
 struct UiConfigFile {
+    style: Option<UiStyle>,
     border_width: Option<i32>,
     border_active: Option<BorderLayersFile>,
     border_inactive: Option<BorderLayersFile>,
@@ -874,6 +948,7 @@ struct UiConfigFile {
     icons_highlight_bg: Option<u32>,
     #[serde(default, deserialize_with = "deserialize_opt_color")]
     icons_highlight_text: Option<u32>,
+    icons_padding: Option<i32>,
     animations_enabled: Option<bool>,
     animations_duration: Option<u32>,
 }
@@ -904,6 +979,10 @@ impl BorderLayers {
 
 impl UiConfig {
     fn apply(&mut self, overrides: UiConfigFile) {
+        // The style's defaults first, for the settings below to change.
+        if let Some(style) = overrides.style {
+            *self = Self::for_style(style);
+        }
         if let Some(border_width) = overrides.border_width {
             self.border_width = border_width;
         }
@@ -1000,6 +1079,9 @@ impl UiConfig {
         }
         if let Some(color) = overrides.icons_highlight_text {
             self.icons_highlight_text = Some(color);
+        }
+        if let Some(padding) = overrides.icons_padding {
+            self.icons_padding = padding.clamp(0, MAX_ICONS_PADDING);
         }
         if let Some(enabled) = overrides.animations_enabled {
             self.animations_enabled = enabled;
@@ -1581,6 +1663,7 @@ mod tests {
             icons_text = "#101010"
             icons_highlight_bg = "#FFD000"
             icons_highlight_text = "#000000"
+            icons_padding = 7
         "##;
 
         let file_config = toml::from_str::<FileConfig>(contents).expect("parse config");
@@ -1593,6 +1676,20 @@ mod tests {
         assert_eq!(ui.icons_text, Some(0x101010FF));
         assert_eq!(ui.icons_highlight_bg, Some(0xFFD000FF));
         assert_eq!(ui.icons_highlight_text, Some(0x000000FF));
+        assert_eq!(ui.icons_padding, 7);
+    }
+
+    #[test]
+    fn test_icons_padding_clamped() {
+        let parse = |padding: &str| {
+            let contents = format!("[ui]\nicons_padding = {padding}\n");
+            let file_config = toml::from_str::<FileConfig>(&contents).expect("parse config");
+            let mut ui = UiConfig::default();
+            ui.apply(file_config.ui.expect("ui present"));
+            ui.icons_padding
+        };
+        assert_eq!(parse("-3"), 0);
+        assert_eq!(parse("1000"), MAX_ICONS_PADDING);
     }
 
     const SAMPLE_CONFIG: &str = include_str!("../contrib/canoe.toml");
@@ -1931,6 +2028,48 @@ mod tests {
             TitleAlign::Center
         );
         assert!(parse("[ui]\ntitlebar_text_align = \"middle\"").is_err());
+    }
+
+    #[test]
+    fn test_style_brings_its_defaults() {
+        let parse = |contents: &str| {
+            let file_config = toml::from_str::<FileConfig>(contents).expect("parse config");
+            let mut ui = UiConfig::default();
+            ui.apply(file_config.ui.expect("ui present"));
+            ui
+        };
+
+        let win3x = parse("[ui]\nstyle = \"win3x\"\n");
+        assert_eq!(format!("{win3x:?}"), format!("{:?}", UiConfig::default()));
+
+        let motif = parse("[ui]\nstyle = \"motif\"\n");
+        assert_eq!(motif.style, UiStyle::Motif);
+        assert_eq!(motif.titlebar_bg_active, 0x5F9EA0FF);
+        assert_eq!(motif.border_width, 7);
+        assert!(motif.shadows_enabled);
+
+        // Settings next to the style change its defaults, wherever they are.
+        let ui = parse("[ui]\nborder_width = 4\nstyle = \"motif\"\nfont_size = 14\n");
+        assert_eq!(ui.style, UiStyle::Motif);
+        assert_eq!(ui.border_width, 4);
+        assert_eq!(ui.font_size, 14.0);
+        assert_eq!(ui.titlebar_bg_active, 0x5F9EA0FF);
+
+        assert!(toml::from_str::<FileConfig>("[ui]\nstyle = \"mwm\"\n").is_err());
+    }
+
+    #[test]
+    fn test_icons_highlight_follows_the_style() {
+        let ui = UiConfig::default();
+        assert_eq!(
+            ui.icons_highlight(),
+            (ui.menu_highlight_bg, ui.menu_highlight_text)
+        );
+        let mut ui = UiConfig::for_style(UiStyle::Motif);
+        ui.titlebar_bg_active = 0x123456FF;
+        assert_eq!(ui.icons_highlight(), (0x123456FF, ui.titlebar_text_active));
+        ui.icons_highlight_bg = Some(0xFFD000FF);
+        assert_eq!(ui.icons_highlight().0, 0xFFD000FF);
     }
 
     #[test]

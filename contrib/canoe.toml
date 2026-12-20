@@ -176,6 +176,10 @@
 # Colors accept #RGB, #RRGGBB, #RRGGBBAA or "transparent". Sizes are in
 # logical pixels.
 [ui]
+# How window frames, menus and desktop icons look: "win3x" (Windows 3.x)
+# or "motif" (the Motif window manager). Each style has its own defaults for
+# the settings below; those shown are the win3x ones.
+#style = "win3x"
 #border_width = 5
 #border_active = { outer = "#000000", mid = "#C0C0C0", inner = "#000000" }
 #border_inactive = { outer = "#000000", mid = "#C0C0C0", inner = "#000000" }
@@ -191,8 +195,8 @@
 #button_bg = "#C0C0C0"
 #button_highlight = "#FFFFFF"
 #button_shadow = "#808080"
-#shadows_enabled = true         # when false, menus use a flat L-shaped shadow
-#shadows_active_size = 25       # focused window and menus
+#shadows_enabled = true         # windows; menus always cast a flat L shape
+#shadows_active_size = 25       # focused window
 #shadows_inactive_size = 12     # all other windows
 #shadows_color = "#00000033"
 #font_name = "sans"             # fontconfig pattern
@@ -206,8 +210,9 @@
 #icons_font_name = "sans"       # default: font_name, at regular weight
 #icons_font_size = 12.0         # default: font_size * 0.8
 #icons_text = "#000000"         # default: menu_text
-#icons_highlight_bg = "#000080" # default: menu_highlight_bg
-#icons_highlight_text = "#FFFFFF" # default: menu_highlight_text
+#icons_highlight_bg = "#000080" # default: menu_highlight_bg (motif: titlebar_bg_active)
+#icons_highlight_text = "#FFFFFF" # default: menu_highlight_text (motif: titlebar_text_active)
+#icons_padding = 1              # motif: between an icon's image and its well
 # Windows glide into place when maximized, snapped or restored, and shrink
 # into their desktop icons when minimized.
 #animations_enabled = true

@@ -1,13 +1,13 @@
 //! Window menu rendering and interaction.
 
 use crate::binding::Direction;
-use crate::config::UiConfig;
+use crate::config::{UiConfig, UiStyle};
 use std::hash::{Hash, Hasher};
 
 use super::geometry::Rect;
+use super::motif::{self, Relief, Shades};
 use super::render::{ColorGlyphs, Renderer};
 use super::scale::{FractionalSurface, Origin, Scale};
-use super::shadow::{draw_shadow_soft, SoftShadowRect};
 use super::surface::{Buffer, LayerSurface, Region, Surface};
 use super::{font, OutputId, WindowId};
 
@@ -141,14 +141,20 @@ const CHECK_SIZE: i32 = 11;
 const SEPARATOR_HEIGHT: i32 = 9;
 const FALLBACK_WIDTH: i32 = 160;
 
-/// Fallback flat drop-shadow size used when soft shadows are disabled.
+/// The flat L-shaped drop shadow below and right of every menu.
 const L_SHADOW_SIZE: i32 = 4;
 const L_SHADOW_COLOR: u32 = 0x404040FF;
 
 const BORDER_COLOR: u32 = 0x000000FF;
 
+/// The Motif style's menu frame and highlight bevels, in logical pixels.
+const MOTIF_BEVEL: i32 = 2;
+/// The double line under a Motif menu's title: line, gap, line, gap.
+const MOTIF_TITLE_RULE: i32 = 4;
+
 #[derive(Debug, Clone)]
 pub struct MenuTheme {
+    pub style: UiStyle,
     pub font_name: Option<String>,
     pub font_size: f32,
     pub bg: u32,
@@ -157,11 +163,6 @@ pub struct MenuTheme {
     pub highlight_text: u32,
     pub titlebar_bg: u32,
     pub titlebar_text: u32,
-    /// When true, render a soft drop shadow with [`shadow_size`] / [`shadow_color`].
-    /// When false, fall back to the flat L-shape drop shadow.
-    pub shadows_enabled: bool,
-    pub shadow_size: i32,
-    pub shadow_color: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -188,59 +189,58 @@ struct MenuCache {
 
 impl MenuTheme {
     pub fn from_ui(ui: &UiConfig) -> Self {
+        // mwm's menu titles are part of the menu; Canoe's are styled like an
+        // inactive titlebar.
+        let (titlebar_bg, titlebar_text) = match ui.style {
+            UiStyle::Win3x => (ui.titlebar_bg_inactive, ui.titlebar_text_inactive),
+            UiStyle::Motif => (ui.menu_bg, ui.menu_text),
+        };
         Self {
+            style: ui.style,
             font_name: ui.font_name.clone(),
             font_size: ui.font_size,
             bg: ui.menu_bg,
             text: ui.menu_text,
             highlight_bg: ui.menu_highlight_bg,
             highlight_text: ui.menu_highlight_text,
-            titlebar_bg: ui.titlebar_bg_inactive,
-            titlebar_text: ui.titlebar_text_inactive,
-            shadows_enabled: ui.shadows_enabled,
-            shadow_size: ui.shadows_active_size.max(0),
-            shadow_color: ui.shadows_color,
-        }
-    }
-
-    /// Logical pixels of shadow that extend to the left of the menu content.
-    pub fn shadow_left(&self) -> i32 {
-        if self.shadows_enabled {
-            self.shadow_size
-        } else {
-            0
-        }
-    }
-
-    /// Logical pixels of shadow that extend above the menu content. Soft mode
-    /// uses half the nominal size so the shadow looks like it's cast by a
-    /// light source above the menu (matching the window drop shadow).
-    pub fn shadow_top(&self) -> i32 {
-        if self.shadows_enabled {
-            self.shadow_size / 2
-        } else {
-            0
+            titlebar_bg,
+            titlebar_text,
         }
     }
 
     /// Logical pixels of shadow that extend to the right of the menu content.
     pub fn shadow_right(&self) -> i32 {
-        if self.shadows_enabled {
-            self.shadow_size
-        } else {
-            L_SHADOW_SIZE
+        self.l_shadow_size()
+    }
+
+    /// The flat L-shaped shadow; mwm's menus cast none.
+    fn l_shadow_size(&self) -> i32 {
+        match self.style {
+            UiStyle::Win3x => L_SHADOW_SIZE,
+            UiStyle::Motif => 0,
         }
     }
 
-    /// Logical pixels of shadow that extend below the menu content. Soft mode
-    /// uses 1.5x the nominal size to account for the downward offset of the
-    /// rendered shape; matches the window drop shadow.
-    pub fn shadow_bottom(&self) -> i32 {
-        if self.shadows_enabled {
-            self.shadow_size + self.shadow_size / 2
-        } else {
-            L_SHADOW_SIZE
+    /// The frame around the rows, in logical pixels: an outline, or a
+    /// Motif bevel.
+    fn frame(&self) -> i32 {
+        match self.style {
+            UiStyle::Win3x => 1,
+            UiStyle::Motif => MOTIF_BEVEL,
         }
+    }
+
+    /// The height of the title row, in logical pixels.
+    fn header_height(&self) -> i32 {
+        match self.style {
+            UiStyle::Win3x => item_height(self),
+            UiStyle::Motif => item_height(self) + MOTIF_TITLE_RULE,
+        }
+    }
+
+    /// Logical pixels of shadow that extend below the menu content.
+    pub fn shadow_bottom(&self) -> i32 {
+        self.l_shadow_size()
     }
 }
 
@@ -248,7 +248,9 @@ impl MenuTheme {
 struct MenuGeometry {
     /// The menu box, border included.
     menu: Rect,
-    /// Thin-line thickness: the border.
+    /// The border's thickness.
+    border: i32,
+    /// Thin-line thickness.
     line: i32,
 }
 
@@ -256,7 +258,7 @@ impl MenuGeometry {
     /// The device-pixel rows `[top, bottom)` of the row starting `top`
     /// logical pixels below the top border.
     fn row(&self, scale: &Scale, top: i32, height: i32) -> (i32, i32) {
-        let origin = self.menu.y + self.line;
+        let origin = self.menu.y + self.border;
         (origin + scale.px(top), origin + scale.px(top + height))
     }
 }
@@ -276,9 +278,10 @@ impl WindowMenu {
         scale: Scale,
     ) -> Self {
         let inner_width = measure_inner_width(&items, &theme, header_title.as_deref(), &scale);
-        let rows_height = rows_height(&items, &theme, header_title.is_some());
-        let width = theme.shadow_left() + inner_width + 2 + theme.shadow_right();
-        let height = theme.shadow_top() + rows_height + 2 + theme.shadow_bottom();
+        let rows = rows_height(&items, &theme, header_title.is_some());
+        let frame = theme.frame() * 2;
+        let width = inner_width + frame + theme.shadow_right();
+        let height = rows + frame + theme.shadow_bottom();
         Self {
             surface,
             layer_surface,
@@ -316,16 +319,35 @@ impl WindowMenu {
 
     fn geometry(&self) -> MenuGeometry {
         let scale = &self.scale;
-        let line = scale.line();
+        let border = match self.theme.style {
+            UiStyle::Win3x => scale.line(),
+            UiStyle::Motif => scale.bevel(MOTIF_BEVEL),
+        };
         let rows = rows_height(&self.items, &self.theme, self.header_title.is_some());
-        MenuGeometry {
-            menu: Rect {
-                x: scale.px(self.theme.shadow_left()),
-                y: scale.px(self.theme.shadow_top()),
-                width: scale.px(self.inner_width) + line * 2,
-                height: scale.px(rows) + line * 2,
+        let menu = match self.theme.style {
+            UiStyle::Win3x => Rect {
+                x: 0,
+                y: 0,
+                width: scale.px(self.inner_width) + border * 2,
+                height: scale.px(rows) + border * 2,
             },
-            line,
+            // A bevel can be deeper than its logical size (two lines at 1.5
+            // are four pixels), and nothing lies outside to take that up:
+            // the box keeps its logical edges, and the bevel goes inside.
+            UiStyle::Motif => {
+                let frame = self.theme.frame() * 2;
+                Rect::from_edges(
+                    0,
+                    0,
+                    scale.px(self.inner_width + frame),
+                    scale.px(rows + frame),
+                )
+            }
+        };
+        MenuGeometry {
+            menu,
+            border,
+            line: scale.line(),
         }
     }
 
@@ -333,11 +355,11 @@ impl WindowMenu {
         let geometry = self.geometry();
         let (x, y) = (self.scale.px(x), self.scale.px(y));
         let menu = geometry.menu;
-        let line = geometry.line;
-        if x < menu.x + line
-            || x >= menu.x + menu.width - line
-            || y < menu.y + line
-            || y >= menu.y + menu.height - line
+        let border = geometry.border;
+        if x < menu.x + border
+            || x >= menu.x + menu.width - border
+            || y < menu.y + border
+            || y >= menu.y + menu.height - border
         {
             return None;
         }
@@ -515,15 +537,12 @@ impl WindowMenu {
     /// title (first) row.
     pub fn pointer_anchor(&self) -> (i32, i32) {
         let half_row = item_height(&self.theme) / 2;
-        (
-            self.theme.shadow_left() + half_row,
-            self.theme.shadow_top() + 1 + half_row,
-        )
+        (half_row, self.theme.frame() + half_row)
     }
 
     fn header_height(&self) -> i32 {
         if self.header_title.is_some() {
-            item_height(&self.theme)
+            self.theme.header_height()
         } else {
             0
         }
@@ -577,7 +596,7 @@ fn row_height(item: &MenuItem, theme: &MenuTheme) -> i32 {
 
 /// Height of all rows, the header's included, in logical pixels.
 fn rows_height(items: &[MenuItem], theme: &MenuTheme, header: bool) -> i32 {
-    let header = if header { item_height(theme) } else { 0 };
+    let header = if header { theme.header_height() } else { 0 };
     header
         + items
             .iter()
@@ -675,20 +694,33 @@ impl WindowMenu {
 
         draw_menu_shadow(&mut renderer, &self.theme, &geometry, &scale);
 
-        renderer.fill_rect(
-            menu.x,
-            menu.y,
-            menu.width,
-            menu.height,
-            rgba_to_argb(self.theme.bg),
-        );
-
-        draw_border_rect(
-            &mut renderer,
-            menu,
-            geometry.line,
-            rgba_to_argb(BORDER_COLOR),
-        );
+        match self.theme.style {
+            UiStyle::Win3x => {
+                renderer.fill_rect(
+                    menu.x,
+                    menu.y,
+                    menu.width,
+                    menu.height,
+                    rgba_to_argb(self.theme.bg),
+                );
+                draw_border_rect(
+                    &mut renderer,
+                    menu,
+                    geometry.line,
+                    rgba_to_argb(BORDER_COLOR),
+                );
+            }
+            UiStyle::Motif => {
+                let shades = Shades::of(self.theme.bg);
+                motif::panel(
+                    &mut renderer,
+                    menu,
+                    geometry.border,
+                    Relief::Raised,
+                    &shades,
+                );
+            }
+        }
 
         let row_ctx = MenuRowContext {
             geometry: &geometry,
@@ -717,28 +749,31 @@ impl MenuRowContext<'_> {
     /// Fill the row starting `row_top` logical pixels below the top border
     /// and `row_h` high, border to border; returns its device-pixel
     /// `(top, height)`.
-    fn fill_row(
-        &self,
-        renderer: &mut Renderer,
-        (row_top, row_h): (i32, i32),
-        color_argb: u32,
-    ) -> (i32, i32) {
+    fn fill_row(&self, renderer: &mut Renderer, row: (i32, i32), color_argb: u32) -> (i32, i32) {
+        let row = self.row_rect(row);
+        renderer.fill_rect(row.x, row.y, row.width, row.height, color_argb);
+        (row.y, row.height)
+    }
+
+    /// The row starting `row_top` logical pixels below the top border and
+    /// `row_h` high, border to border, in device pixels.
+    fn row_rect(&self, (row_top, row_h): (i32, i32)) -> Rect {
         let menu = self.geometry.menu;
-        let line = self.geometry.line;
+        let border = self.geometry.border;
         let (top, bottom) = self.geometry.row(self.scale, row_top, row_h);
-        renderer.fill_rect(
-            menu.x + line,
-            top,
-            menu.width - line * 2,
-            bottom - top,
-            color_argb,
-        );
-        (top, bottom - top)
+        // The last row gives up what a deeper bevel takes.
+        let bottom = bottom.min(menu.bottom() - border);
+        Rect {
+            x: menu.x + border,
+            y: top,
+            width: menu.width - border * 2,
+            height: bottom - top,
+        }
     }
 
     /// Device x of a point `x` logical pixels in from the left border.
     fn x(&self, x: i32) -> i32 {
-        self.geometry.menu.x + self.geometry.line + self.scale.px(x)
+        self.geometry.menu.x + self.geometry.border + self.scale.px(x)
     }
 
     /// Draw `text` in the row, from `x` to the right border.
@@ -757,7 +792,7 @@ impl MenuRowContext<'_> {
             text,
             x,
             top,
-            menu.x + menu.width - self.geometry.line - x,
+            menu.x + menu.width - self.geometry.border - x,
             height,
             self.scale.factor(),
             color_argb,
@@ -775,14 +810,43 @@ fn draw_menu_header(renderer: &mut Renderer, title: &str, ctx: &MenuRowContext<'
     let row = ctx.fill_row(renderer, (0, item_height(ctx.theme)), bg);
     // The header is styled like an inactive titlebar.
     let color_glyphs = ColorGlyphs::Tinted;
-    ctx.text(
-        renderer,
+    if ctx.theme.style == UiStyle::Win3x {
+        ctx.text(
+            renderer,
+            title,
+            ITEM_PADDING_X,
+            row,
+            text_color,
+            color_glyphs,
+        );
+        return;
+    }
+
+    // mwm centers the title over a double line.
+    let scale = ctx.scale;
+    let rect = ctx.row_rect((0, item_height(ctx.theme)));
+    let font_px = scale.px_f(ctx.theme.font_size);
+    let text_w = font::measure_text(ctx.theme.font_name.as_deref(), font_px, title)
+        .map_or(rect.width, |w| (w.ceil() as i32).min(rect.width));
+    renderer.render_text(
         title,
-        ITEM_PADDING_X,
-        row,
+        rect.x + (rect.width - text_w) / 2,
+        rect.y,
+        text_w,
+        rect.height,
+        scale.factor(),
         text_color,
         color_glyphs,
+        ctx.theme.font_size,
+        ctx.theme.font_name.as_deref(),
+        0,
     );
+    let line = ctx.geometry.line;
+    let (rule, _) = ctx
+        .geometry
+        .row(scale, item_height(ctx.theme), MOTIF_TITLE_RULE);
+    renderer.fill_rect(rect.x, rule, rect.width, line, text_color);
+    renderer.fill_rect(rect.x, rule + 2 * line, rect.width, line, text_color);
 }
 
 fn draw_menu_row(
@@ -810,21 +874,54 @@ fn draw_menu_row(
         rgba_to_argb(ctx.theme.text)
     };
 
-    let row = ctx.fill_row(renderer, row_rect, bg);
+    let row = match ctx.theme.style {
+        UiStyle::Win3x => ctx.fill_row(renderer, row_rect, bg),
+        UiStyle::Motif => {
+            // The selected entry is raised, not colored (unless configured).
+            let rect = ctx.row_rect(row_rect);
+            let relief_bg = if is_active {
+                ctx.theme.highlight_bg
+            } else {
+                ctx.theme.bg
+            };
+            let shades = Shades::of(relief_bg);
+            renderer.fill_rect(
+                rect.x,
+                rect.y,
+                rect.width,
+                rect.height,
+                rgba_to_argb(relief_bg),
+            );
+            if is_active {
+                let depth = ctx.geometry.border;
+                motif::bevel(renderer, rect, depth, Relief::Raised, &shades);
+            }
+            (rect.y, rect.height)
+        }
+    };
     let (top, height) = row;
     let scale = ctx.scale;
 
     if item.separator {
         let menu = ctx.geometry.menu;
         let line = ctx.geometry.line;
-        let inset = scale.px(ITEM_PADDING_X / 2);
-        renderer.fill_rect(
-            menu.x + line + inset,
-            top + (height - line) / 2,
-            menu.width - (line + inset) * 2,
-            line,
-            blend_argb(rgba_to_argb(ctx.theme.text), bg),
-        );
+        let inset = ctx.geometry.border + scale.px(ITEM_PADDING_X / 2);
+        let (x, width) = (menu.x + inset, menu.width - inset * 2);
+        match ctx.theme.style {
+            UiStyle::Win3x => renderer.fill_rect(
+                x,
+                top + (height - line) / 2,
+                width,
+                line,
+                blend_argb(rgba_to_argb(ctx.theme.text), bg),
+            ),
+            // Etched in: a shaded line over a lit one.
+            UiStyle::Motif => {
+                let shades = Shades::of(ctx.theme.bg);
+                let at = top + height / 2;
+                motif::groove(renderer, true, at, (x, x + width), line, &shades);
+            }
+        }
         return;
     }
 
@@ -935,49 +1032,26 @@ fn draw_menu_shadow(
     scale: &Scale,
 ) {
     let menu = geometry.menu;
-    if menu.width <= 0 || menu.height <= 0 {
+    let l_size = scale.px(theme.l_shadow_size());
+    if menu.width <= 0 || menu.height <= 0 || l_size <= 0 {
         return;
     }
 
-    if theme.shadows_enabled {
-        if theme.shadow_size <= 0 {
-            return;
-        }
-        // Push the shape's top edge down by size/2 so the falloff sits lower
-        // in the buffer; combined with the asymmetric padding from
-        // MenuTheme::shadow_top/bottom this produces the same "light from
-        // above" offset as the window drop shadow.
-        let drop = scale.px(theme.shadow_size / 2);
-        draw_shadow_soft(
-            renderer,
-            SoftShadowRect {
-                x: menu.x,
-                y: menu.y + drop,
-                width: menu.width,
-                height: (menu.height - drop).max(1),
-            },
-            scale.px(theme.shadow_size),
-            0,
-            theme.shadow_color,
-        );
-    } else {
-        let l_size = scale.px(L_SHADOW_SIZE);
-        let color = rgba_to_argb(L_SHADOW_COLOR);
-        renderer.fill_rect(
-            menu.x + l_size,
-            menu.y + menu.height,
-            menu.width,
-            l_size,
-            color,
-        );
-        renderer.fill_rect(
-            menu.x + menu.width,
-            menu.y + l_size,
-            l_size,
-            menu.height,
-            color,
-        );
-    }
+    let color = rgba_to_argb(L_SHADOW_COLOR);
+    renderer.fill_rect(
+        menu.x + l_size,
+        menu.y + menu.height,
+        menu.width,
+        l_size,
+        color,
+    );
+    renderer.fill_rect(
+        menu.x + menu.width,
+        menu.y + l_size,
+        l_size,
+        menu.height,
+        color,
+    );
 }
 
 /// A dashed outline `line` device pixels thick, dashes and gaps two lines long.
@@ -1024,6 +1098,7 @@ pub(crate) mod tests {
 
     fn theme() -> MenuTheme {
         MenuTheme {
+            style: UiStyle::Win3x,
             font_name: None,
             font_size: 13.0,
             bg: 0xFFFFFFFF,
@@ -1032,9 +1107,6 @@ pub(crate) mod tests {
             highlight_text: 0xFFFFFFFF,
             titlebar_bg: 0xC0C0C0FF,
             titlebar_text: 0x000000FF,
-            shadows_enabled: false,
-            shadow_size: 0,
-            shadow_color: 0,
         }
     }
 
@@ -1086,6 +1158,27 @@ pub(crate) mod tests {
         assert_eq!(menu.item_at(20, y(row_h)), Some(0));
         assert_eq!(menu.item_at(20, y(row_h * 2)), None);
         assert_eq!(menu.item_at(20, y(row_h * 2 + SEPARATOR_HEIGHT)), Some(2));
+    }
+
+    /// Win3x menus cast the flat L-shaped shadow and beveled menus none,
+    /// whether window shadows are on or off.
+    #[test]
+    fn only_win3x_menus_cast_shadows() {
+        for style in [UiStyle::Win3x, UiStyle::Motif] {
+            for shadows_enabled in [true, false] {
+                let ui = UiConfig {
+                    shadows_enabled,
+                    ..UiConfig::for_style(style)
+                };
+                let theme = MenuTheme::from_ui(&ui);
+                let shadow = match style {
+                    UiStyle::Win3x => L_SHADOW_SIZE,
+                    UiStyle::Motif => 0,
+                };
+                assert_eq!(theme.shadow_right(), shadow, "{style:?}");
+                assert_eq!(theme.shadow_bottom(), shadow, "{style:?}");
+            }
+        }
     }
 
     #[test]

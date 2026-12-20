@@ -7,6 +7,7 @@ mod edge_resistance;
 mod font;
 mod geometry;
 mod menu;
+mod motif;
 mod output;
 mod render;
 pub mod scale;
