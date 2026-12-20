@@ -71,7 +71,7 @@ While pre-1.0, the minor version is bumped for breaking changes.
   its titlebar blinks, and so does its desktop icon, which then stays lit
   until the window is focused. X11 programs asking for attention (the
   urgency hint of `WM_HINTS`, or `_NET_WM_STATE_DEMANDS_ATTENTION`) get the
-  same.
+  same. (#142)
 
 ### Fixed
 
