@@ -4,7 +4,7 @@
 
 use crate::binding::{Action, PointerBinding, XkbBinding};
 use crate::config::{Mode, XCursorTheme};
-use crate::wm::{CursorShape, SeatHandle};
+use crate::wm::{CursorShape, Edges, SeatHandle};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Weak;
@@ -14,6 +14,73 @@ use super::{OutputId, WindowId};
 
 /// How soon a second click has to follow the first to make a double-click.
 pub const DOUBLE_CLICK: Duration = Duration::from_millis(400);
+
+/// How many clicks a press makes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Click {
+    Single,
+    Double,
+}
+
+/// Tells double-clicks from single clicks on one kind of target, such as
+/// desktop icons.
+///
+/// `T` says what was pressed. Two left presses in a row on the same target,
+/// at most [`DOUBLE_CLICK`] apart, make a double-click. A press of another
+/// button between them breaks it.
+#[derive(Debug)]
+pub struct Clicks<T> {
+    last: Option<Press<T>>,
+}
+
+/// A press of a button on a target, and when it happened.
+#[derive(Debug)]
+struct Press<T> {
+    target: T,
+    button: u32,
+    at: Instant,
+}
+
+impl<T: PartialEq> Press<T> {
+    /// Whether this press makes a double-click with `last`: both are left
+    /// presses on the same target, this one at most [`DOUBLE_CLICK`] later.
+    fn doubles(&self, last: &Press<T>) -> bool {
+        use crate::config::button::LEFT;
+        matches!((last.button, self.button), (LEFT, LEFT))
+            && self.target == last.target
+            && self.at.duration_since(last.at) <= DOUBLE_CLICK
+    }
+}
+
+impl<T> Default for Clicks<T> {
+    fn default() -> Self {
+        Clicks { last: None }
+    }
+}
+
+impl<T: PartialEq> Clicks<T> {
+    /// Records a press of `button` on `target` at `now`, and says how many
+    /// clicks it makes. The press after a double-click starts a new one.
+    pub fn press(&mut self, target: T, button: u32, now: Instant) -> Click {
+        let press = Press {
+            target,
+            button,
+            at: now,
+        };
+        match self.last.take() {
+            Some(last) if press.doubles(&last) => Click::Double,
+            _ => {
+                self.last = Some(press);
+                Click::Single
+            }
+        }
+    }
+
+    /// Forgets the last press, so the next one is a single click.
+    pub fn forget(&mut self) {
+        self.last = None;
+    }
+}
 
 /// Seat identifier
 pub type SeatId = usize;
@@ -48,14 +115,17 @@ pub struct Seat {
     /// Mouse button pressed for menu activation
     pub menu_click_button: Option<u32>,
 
-    /// Last close-button click for double-click detection
-    pub last_close_click: Option<(WindowId, Instant)>,
+    /// Clicks on the close buttons of windows
+    pub close_clicks: Clicks<WindowId>,
 
-    /// Last desktop icon click for double-click detection
-    pub last_icon_click: Option<(WindowId, Instant)>,
+    /// Clicks on desktop icons, by the window of the icon
+    pub icon_clicks: Clicks<WindowId>,
 
-    /// Last titlebar click for double-click detection
-    pub last_titlebar_click: Option<(WindowId, Instant)>,
+    /// Clicks on the titlebars of windows
+    pub titlebar_clicks: Clicks<WindowId>,
+
+    /// Clicks on the edges of window frames
+    pub edge_clicks: Clicks<(WindowId, Edges)>,
 
     /// Pending actions to execute during manage phase
     pub unhandled_actions: VecDeque<Action>,
@@ -85,9 +155,10 @@ impl Seat {
             pointer_target: PointerTarget::None,
             window_below_pointer: None,
             menu_click_button: None,
-            last_close_click: None,
-            last_icon_click: None,
-            last_titlebar_click: None,
+            close_clicks: Clicks::default(),
+            icon_clicks: Clicks::default(),
+            titlebar_clicks: Clicks::default(),
+            edge_clicks: Clicks::default(),
             unhandled_actions: VecDeque::new(),
             xkb_bindings: Vec::new(),
             pointer_bindings: Vec::new(),
@@ -152,6 +223,11 @@ impl Seat {
                     && binding.mode == Mode::Default
                     && !pointer_own.contains(&(binding.button, binding.modifiers, binding.event)));
         }
+    }
+
+    /// The pointer position `(x, y)`.
+    pub fn pointer(&self) -> (i32, i32) {
+        (self.pointer_x, self.pointer_y)
     }
 
     /// Update pointer position
@@ -268,5 +344,54 @@ impl std::fmt::Debug for Seat {
             .field("pointer_y", &self.pointer_y)
             .field("focus_exclusive", &self.focus_exclusive)
             .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::button::{LEFT, RIGHT};
+
+    #[test]
+    fn second_press_on_the_same_target_is_a_double_click() {
+        let mut clicks = Clicks::default();
+        let now = Instant::now();
+        assert_eq!(clicks.press(1, LEFT, now), Click::Single);
+        assert_eq!(clicks.press(1, LEFT, now + DOUBLE_CLICK), Click::Double);
+        // The third press starts over.
+        assert_eq!(clicks.press(1, LEFT, now + DOUBLE_CLICK), Click::Single);
+        assert_eq!(clicks.press(1, LEFT, now + DOUBLE_CLICK), Click::Double);
+    }
+
+    #[test]
+    fn press_on_another_target_or_too_late_is_a_single_click() {
+        let mut clicks = Clicks::default();
+        let now = Instant::now();
+        assert_eq!(clicks.press(1, LEFT, now), Click::Single);
+        assert_eq!(clicks.press(2, LEFT, now), Click::Single);
+        let too_late = now + DOUBLE_CLICK + Duration::from_millis(1);
+        assert_eq!(clicks.press(2, LEFT, too_late), Click::Single);
+    }
+
+    #[test]
+    fn only_two_left_presses_in_a_row_make_a_double_click() {
+        let mut clicks = Clicks::default();
+        let now = Instant::now();
+        assert_eq!(clicks.press(1, RIGHT, now), Click::Single);
+        assert_eq!(clicks.press(1, RIGHT, now), Click::Single);
+        // A right press between two left presses breaks the double-click.
+        assert_eq!(clicks.press(1, LEFT, now), Click::Single);
+        assert_eq!(clicks.press(1, RIGHT, now), Click::Single);
+        assert_eq!(clicks.press(1, LEFT, now), Click::Single);
+        assert_eq!(clicks.press(1, LEFT, now), Click::Double);
+    }
+
+    #[test]
+    fn press_after_forgetting_is_a_single_click() {
+        let mut clicks = Clicks::default();
+        let now = Instant::now();
+        assert_eq!(clicks.press(1, LEFT, now), Click::Single);
+        clicks.forget();
+        assert_eq!(clicks.press(1, LEFT, now), Click::Single);
     }
 }
