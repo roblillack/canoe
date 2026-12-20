@@ -49,7 +49,7 @@ While pre-1.0, the minor version is bumped for breaking changes.
   wait for them to come back, for `monitor_return_timeout` seconds (3 by
   default) after the monitors turned on. Outputs turned off through
   wlr-output-power-management (e.g. `wlopm`) stay off until turned on that
-  way. (#45, #132)
+  way. (#45, #132, #144)
 - Canoe window movement now has edge resistance by default. While you move or
   resize a window, the edge of the window stops at the edge of the screen.
   There is 20px of "resistance", then the window is able to move further.
