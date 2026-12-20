@@ -28,8 +28,9 @@
 //! - Outputs a client turned off stay off until a client turns them on;
 //!   neither input nor the timer touches them.
 //! - Windows of monitors that go away while off (as many do) wait for them
-//!   to come back while the monitors are off and for [`RETURN_GRACE`]
-//!   after any is turned on again, rather than moving to the monitors left.
+//!   to come back while the monitors are off and for
+//!   `monitor_return_timeout` seconds after any is turned on again, rather
+//!   than moving to the monitors left.
 //!
 //! Input is what comes from input devices and virtual keyboards and
 //! pointers, not canoe moving the pointer itself, e.g. to refocus what is
@@ -47,11 +48,6 @@ use super::{LockState, State};
 
 /// How long input goes nowhere at most after it turned the monitors on.
 const WAKE_SWALLOW: Duration = Duration::from_secs(1);
-
-/// How long windows of monitors that went away while off wait for them
-/// after the monitors are turned on again. Monitors that look unplugged
-/// while off take a few seconds to come back.
-const RETURN_GRACE: Duration = Duration::from_secs(10);
 
 /// Whether an output is lit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -426,9 +422,12 @@ impl State {
     }
 
     /// Monitors were turned on: those that went away while off get
-    /// [`RETURN_GRACE`] from now to come back before their windows move.
+    /// `monitor_return_timeout` from now to come back before their windows
+    /// move. Monitors that look unplugged while off take a few seconds to
+    /// come back.
     fn start_return_grace(&mut self) {
-        let until = Instant::now() + RETURN_GRACE;
+        let grace = Duration::from_secs(self.context.borrow().config.monitor_return_timeout);
+        let until = Instant::now() + grace;
         self.display_power.return_grace_until = Some(until);
         if let Some(timer) = self.display_power.return_grace_timer.take() {
             self.loop_handle.remove(timer);

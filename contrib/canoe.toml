@@ -86,6 +86,11 @@
 # them off.
 #display_off_delay = 300
 
+# Many monitors look unplugged while off. Their windows wait for them while
+# the monitors are off, behind the lock screen, and for this many seconds
+# after the monitors turned back on, before moving to the monitors left.
+#monitor_return_timeout = 3
+
 # Pretend to be sway and KWin for screenshot tools that only work with them
 # (see Screenshots in the README). Changes apply on reload.
 #

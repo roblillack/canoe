@@ -303,6 +303,10 @@ pub struct Config {
     /// when nothing locks it, until the monitors turn off, unless there is
     /// input meanwhile; 0 never turns them off.
     pub display_off_delay: u64,
+    /// Seconds after the monitors turned back on that windows of monitors
+    /// that went away while off wait for them, before moving to the
+    /// monitors left.
+    pub monitor_return_timeout: u64,
     pub main_modifier: MainModifier,
     /// Which windows the window lists show.
     pub window_list_scope: WindowListScope,
@@ -512,6 +516,7 @@ impl Default for Config {
             idle_after: 300,
             lock_delay: 3,
             display_off_delay: 300,
+            monitor_return_timeout: 3,
             main_modifier: MainModifier::default(),
             window_list_scope: WindowListScope::default(),
             edge_resistance: DEFAULT_EDGE_RESISTANCE,
@@ -718,6 +723,7 @@ struct FileConfig {
     idle_after: Option<u64>,
     lock_delay: Option<u64>,
     display_off_delay: Option<u64>,
+    monitor_return_timeout: Option<u64>,
     launcher_cmd: Option<StringOrVec>,
     terminal_cmd: Option<StringOrVec>,
     lock_cmd: Option<StringOrVec>,
@@ -1365,6 +1371,9 @@ impl Config {
         if let Some(seconds) = file.display_off_delay {
             self.display_off_delay = seconds;
         }
+        if let Some(seconds) = file.monitor_return_timeout {
+            self.monitor_return_timeout = seconds;
+        }
         if let Some(launcher_cmd) = string_or_vec(file.launcher_cmd) {
             let launcher_cmd = clean_cmd_args(launcher_cmd);
             if !launcher_cmd.is_empty() {
@@ -1775,6 +1784,16 @@ mod tests {
     }
 
     #[test]
+    fn monitor_return_timeout_is_read_in_seconds() {
+        let file_config =
+            toml::from_str::<FileConfig>("monitor_return_timeout = 10").expect("parse config");
+        let mut config = Config::default();
+        config.apply(file_config);
+        assert_eq!(config.monitor_return_timeout, 10);
+        assert_eq!(Config::default().monitor_return_timeout, 3);
+    }
+
+    #[test]
     fn test_sample_config_shows_defaults() {
         let contents = uncomment_settings(SAMPLE_CONFIG);
         let file_config: FileConfig = toml::from_str(&contents).expect("uncommented sample parses");
@@ -1798,6 +1817,10 @@ mod tests {
         assert_eq!(config.idle_after, defaults.idle_after);
         assert_eq!(config.lock_delay, defaults.lock_delay);
         assert_eq!(config.display_off_delay, defaults.display_off_delay);
+        assert_eq!(
+            config.monitor_return_timeout,
+            defaults.monitor_return_timeout
+        );
         assert_eq!(
             (config.keyboard.repeat_rate, config.keyboard.repeat_delay),
             (
