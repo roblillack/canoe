@@ -90,6 +90,9 @@ pub enum UiStyle {
     /// The Motif window manager: everything raised or sunk in bevels shaded
     /// from its own color, with resize handles cut into the frame's corners.
     Motif,
+    /// IRIX's 4Dwm: Motif's bevels, softened and outlined in black, around
+    /// a titlebar in a bold italic font.
+    Irix,
 }
 
 /// Where the title sits in a window's titlebar.
@@ -191,6 +194,9 @@ pub struct UiConfig {
     pub shadows_color: u32,
     pub font_name: Option<String>,
     pub font_size: f32,
+    /// Font size for menus. When `None`, falls back to
+    /// [`UiConfig::font_size`].
+    pub menu_font_size: Option<f32>,
     /// Fill color for the desktop background surface (0xRRGGBBAA), drawn on
     /// the background layer. Wallpaper clients (swaybg, shaderbg) started
     /// after Canoe stack above it, but one already running when the surface
@@ -241,6 +247,7 @@ impl UiConfig {
         match style {
             UiStyle::Win3x => Self::default(),
             UiStyle::Motif => Self::motif(),
+            UiStyle::Irix => Self::irix(),
         }
     }
 
@@ -266,14 +273,41 @@ impl UiConfig {
         }
     }
 
+    /// 4Dwm's look in IRIX 6.5's default scheme: a tan focused window,
+    /// gray for the rest, light gray menus, a blue desktop, and a bold
+    /// italic font. The colors are the ones SGI's displays showed, lighter
+    /// than IRIX's own values for them (see the irix module).
+    fn irix() -> Self {
+        Self {
+            style: UiStyle::Irix,
+            border_width: 8,
+            titlebar_text_active: 0x000000FF,
+            titlebar_text_inactive: 0x000000FF,
+            titlebar_bg_active: 0xC5C1AAFF,
+            titlebar_bg_inactive: 0xAAAAAAFF,
+            titlebar_text_align: TitleAlign::Left,
+            menu_bg: 0xD8D8D8FF,
+            menu_text: 0x000000FF,
+            // Like Motif's, a 4Dwm menu raises the selected entry.
+            menu_highlight_bg: 0xD8D8D8FF,
+            menu_highlight_text: 0x000000FF,
+            font_name: Some("sans:bold:italic".to_string()),
+            // With Canoe's titlebar formula, 4Dwm's 24 pixel titlebar.
+            font_size: 14.0,
+            menu_font_size: Some(12.0),
+            desktop_background: 0x7D9EC0FF,
+            ..Self::default()
+        }
+    }
+
     /// The background and text color that mark what is selected: a
-    /// highlighted menu entry's, or with the Motif style, whose menus raise
-    /// their selection instead of coloring it, the focused window's
+    /// highlighted menu entry's, or with the beveled styles, whose menus
+    /// raise their selection instead of coloring it, the focused window's
     /// titlebar's.
     pub fn accent(&self) -> (u32, u32) {
         match self.style {
             UiStyle::Win3x => (self.menu_highlight_bg, self.menu_highlight_text),
-            UiStyle::Motif => (self.titlebar_bg_active, self.titlebar_text_active),
+            UiStyle::Motif | UiStyle::Irix => (self.titlebar_bg_active, self.titlebar_text_active),
         }
     }
 
@@ -319,6 +353,7 @@ impl Default for UiConfig {
             shadows_color: 0x00000033,
             font_name: None,
             font_size: 15.0,
+            menu_font_size: None,
             desktop_background: 0x008080FF,
             desktop_menu: true,
             icons_enabled: true,
@@ -935,6 +970,8 @@ struct UiConfigFile {
     font_name: Option<String>,
     #[serde(default, deserialize_with = "deserialize_opt_f32")]
     font_size: Option<f32>,
+    #[serde(default, deserialize_with = "deserialize_opt_f32")]
+    menu_font_size: Option<f32>,
     #[serde(default, deserialize_with = "deserialize_opt_color")]
     desktop_background: Option<u32>,
     desktop_menu: Option<bool>,
@@ -1050,6 +1087,9 @@ impl UiConfig {
         }
         if let Some(font_size) = overrides.font_size {
             self.font_size = font_size;
+        }
+        if let Some(font_size) = overrides.menu_font_size {
+            self.menu_font_size = Some(font_size);
         }
         if let Some(color) = overrides.desktop_background {
             self.desktop_background = color;
@@ -1935,6 +1975,7 @@ mod tests {
         // derives at runtime.
         let mut expected_ui = defaults.ui.clone();
         expected_ui.font_name = Some("sans".to_string());
+        expected_ui.menu_font_size = Some(expected_ui.font_size);
         expected_ui.icons_font_name = Some("sans".to_string());
         expected_ui.icons_font_size = Some(expected_ui.font_size * 0.80);
         expected_ui.icons_text = Some(expected_ui.menu_text);
@@ -2047,6 +2088,13 @@ mod tests {
         assert_eq!(motif.titlebar_bg_active, 0x5F9EA0FF);
         assert_eq!(motif.border_width, 7);
         assert!(motif.shadows_enabled);
+
+        let irix = parse("[ui]\nstyle = \"irix\"\n");
+        assert_eq!(irix.style, UiStyle::Irix);
+        assert_eq!(irix.titlebar_bg_active, 0xC5C1AAFF);
+        assert_eq!(irix.menu_font_size, Some(12.0));
+        assert_eq!(irix.font_name.as_deref(), Some("sans:bold:italic"));
+        assert_eq!(irix.titlebar_text_align, TitleAlign::Left);
 
         // Settings next to the style change its defaults, wherever they are.
         let ui = parse("[ui]\nborder_width = 4\nstyle = \"motif\"\nfont_size = 14\n");

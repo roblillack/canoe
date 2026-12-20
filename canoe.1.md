@@ -467,6 +467,9 @@ and scale with the output.
 **font_name**, **font_size**
 : Font for titles and menus, as a fontconfig pattern. Defaults: "sans", 15.0.
 
+**menu_font_size**
+: Font size for menus. Defaults to **font_size** (with the IRIX style, 12).
+
 **desktop_background**
 : Fill color of the desktop. Default: "#008080". Use "transparent" when a
   program like **swaybg**(1) draws the wallpaper.

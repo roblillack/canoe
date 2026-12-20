@@ -6,6 +6,7 @@ mod desktop;
 mod edge_resistance;
 mod font;
 mod geometry;
+mod irix;
 mod menu;
 mod motif;
 mod output;

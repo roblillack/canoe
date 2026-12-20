@@ -694,6 +694,11 @@ Colors accept `#RGB`, `#RRGGBB`, `#RRGGBBAA`, or `transparent`.
   bevels, frames have resize handles cut into their corners, the selected
   menu entry is raised instead of colored, menus cast no shadow, and
   minimized windows become boxed icons with their label underneath.
+- `"irix"`: IRIX's 4Dwm. Motif's bevels, softened by a half-shaded second
+  line and outlined in black, around titlebars in a bold italic font whose
+  buttons cast shadows. Menus are IRIX 6.5's: a bevel with the raised entry
+  a pixel inside it, and bare etched lines between groups. Icons are drawn
+  as Motif's.
 
 ```toml
 [ui]
@@ -702,19 +707,25 @@ style = "motif"
 
 Each style comes with its own defaults for the other `[ui]` settings, so
 `style = "motif"` alone gives mwm's cadet blue focused window, light gray for
-everything else, a slate desktop and a 12 pixel font. Any setting next to it
-changes that default, wherever it stands in the table.
+everything else, a slate desktop and a 12 pixel font, and `style = "irix"`
+4Dwm's tan focused window, gray frames and icons, light gray menus, a blue
+desktop and a 14 pixel bold italic font (`"sans:bold:italic"`), 12 pixels in
+menus. These are IRIX 6.5's colors as SGI's displays showed them, which is
+lighter than what IRIX stored for them (#808080 showed as #AAAAAA), since
+SGI's graphics corrected them for a gamma of 1.7 on their way to the screen. Any setting
+next to the style changes that default, wherever it stands in the table.
 
-The Motif style shades its bevels from a single color, as Motif does: the
-frame and titlebar take `titlebar_bg_active` or `titlebar_bg_inactive`, menus
-`menu_bg` (and the selected entry `menu_highlight_bg`), and icons
-`titlebar_bg_inactive` (the selected one `icons_highlight_bg`, defaulting to
-`titlebar_bg_active`). The screen sharing picker marks its choice in
-`titlebar_bg_active`, too. `border_active`, `border_inactive` and the
-`button_*` colors are not used. `icons_padding` sets the space between an
-icon's image and the well around it: 1 pixel by default, as in mwm, and more
-for larger boxes. Drag a frame's corner handle, as far as the grooves in
-the frame, to resize from that corner.
+The Motif and IRIX styles shade their bevels from a single color, as Motif
+does: the frame and titlebar take `titlebar_bg_active` or
+`titlebar_bg_inactive`, menus `menu_bg` (and the selected entry
+`menu_highlight_bg`), and icons `titlebar_bg_inactive` (the selected one
+`icons_highlight_bg`, defaulting to `titlebar_bg_active`). The screen
+sharing picker marks its choice in `titlebar_bg_active`, too.
+`border_active`, `border_inactive` and the `button_*` colors are not used.
+With the Motif style, `icons_padding` sets the space between an icon's image
+and the well around it: 1 pixel by default, as in mwm, and more for larger
+boxes. Drag a frame's corner handle, as far as the grooves in the frame, to
+resize from that corner.
 
 #### All settings
 
@@ -723,7 +734,7 @@ display's (fractional) scale and are drawn crisply at its native resolution.
 
 ```toml
 [ui]
-style = "win3x"                 # or "motif"; changes the defaults of all settings below
+style = "win3x"                 # or "motif" or "irix"; changes the defaults of all settings below
 border_width = 10
 border_active = { outer = "#FFD000", mid = "#000000", inner = "#FFD000" }
 border_inactive = { outer = "#000000", mid = "#000000", inner = "#000000" }
@@ -745,14 +756,15 @@ shadows_inactive_size = 12      # soft shadow size for non-focused windows
 shadows_color = "#00000033"     # shadow color used for the soft drop shadow
 font_name = "Sans"
 font_size = 15.0
+menu_font_size = 13.0           # optional; defaults to font_size (irix: 12)
 desktop_background = "#101010"
 desktop_menu = true             # set to false to let clicks on the empty desktop reach a wallpaper client
 icons_enabled = true            # set to false to hide minimized-window icons on the desktop
-icons_font_name = "Sans"        # optional; defaults to a regular-weight variant of font_name
+icons_font_name = "Sans"        # optional; defaults to font_name at regular weight, upright
 icons_font_size = 12.0          # optional; defaults to font_size * 0.80
 icons_text = "#FFFFFF"          # optional; defaults to menu_text
-icons_highlight_bg = "#FFD000"  # optional; defaults to menu_highlight_bg (motif: titlebar_bg_active)
-icons_highlight_text = "#000000" # optional; defaults to menu_highlight_text (motif: titlebar_text_active)
+icons_highlight_bg = "#FFD000"  # optional; defaults to menu_highlight_bg (motif, irix: titlebar_bg_active)
+icons_highlight_text = "#000000" # optional; defaults to menu_highlight_text (motif, irix: titlebar_text_active)
 icons_padding = 1               # motif only: between an icon's image and its well; more makes larger boxes
 animations_enabled = true       # set to false to make windows jump into place
 animations_duration = 150       # milliseconds; 0 also turns animations off

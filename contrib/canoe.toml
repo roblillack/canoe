@@ -176,9 +176,9 @@
 # Colors accept #RGB, #RRGGBB, #RRGGBBAA or "transparent". Sizes are in
 # logical pixels.
 [ui]
-# How window frames, menus and desktop icons look: "win3x" (Windows 3.x)
-# or "motif" (the Motif window manager). Each style has its own defaults for
-# the settings below; those shown are the win3x ones.
+# How window frames, menus and desktop icons look: "win3x" (Windows 3.x),
+# "motif" (the Motif window manager) or "irix" (IRIX's 4Dwm). Each style has
+# its own defaults for the settings below; those shown are the win3x ones.
 #style = "win3x"
 #border_width = 5
 #border_active = { outer = "#000000", mid = "#C0C0C0", inner = "#000000" }
@@ -201,17 +201,18 @@
 #shadows_color = "#00000033"
 #font_name = "sans"             # fontconfig pattern
 #font_size = 15.0
+#menu_font_size = 15.0         # default: font_size (irix: 12)
 # Use "transparent" when a program like swaybg draws the wallpaper; a fill
 # would otherwise cover it after restarting Canoe or plugging in a monitor.
 #desktop_background = "#008080"
 #desktop_menu = true            # false: only icons take clicks, the rest go to the wallpaper
 #icons_enabled = true           # show minimized windows as desktop icons
 # Desktop icon labels default to values derived from the settings above:
-#icons_font_name = "sans"       # default: font_name, at regular weight
+#icons_font_name = "sans"       # default: font_name, at regular weight, upright
 #icons_font_size = 12.0         # default: font_size * 0.8
 #icons_text = "#000000"         # default: menu_text
-#icons_highlight_bg = "#000080" # default: menu_highlight_bg (motif: titlebar_bg_active)
-#icons_highlight_text = "#FFFFFF" # default: menu_highlight_text (motif: titlebar_text_active)
+#icons_highlight_bg = "#000080" # default: menu_highlight_bg (motif, irix: titlebar_bg_active)
+#icons_highlight_text = "#FFFFFF" # default: menu_highlight_text (motif, irix: titlebar_text_active)
 #icons_padding = 1              # motif: between an icon's image and its well
 # Windows glide into place when maximized, snapped or restored, and shrink
 # into their desktop icons when minimized.
