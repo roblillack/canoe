@@ -4058,28 +4058,9 @@ impl Context {
             let window_below = seat.borrow().window_below_pointer.clone();
             if let Some(weak) = window_below {
                 if let Some(window) = weak.upgrade() {
-                    let w = window.borrow();
-                    if w.can_resize() {
-                        let (px, py) = {
-                            let seat_ref = seat.borrow();
-                            (seat_ref.pointer_x, seat_ref.pointer_y)
-                        };
-                        let border_width = self.config.ui.border_width;
-                        let titlebar_height = super::titlebar::titlebar_height(&self.config.ui);
-                        let frame_x = w.x - border_width;
-                        let frame_y = w.y - border_width - titlebar_height;
-                        let frame_width = w.width + border_width * 2;
-                        let frame_height = w.height + border_width * 2 + titlebar_height;
-                        edges = calculate_resize_edges_near_border(
-                            frame_x,
-                            frame_y,
-                            frame_width,
-                            frame_height,
-                            border_width,
-                            px,
-                            py,
-                        );
-                    }
+                    // Show the edges a press here would resize.
+                    let pointer = seat.borrow().pointer();
+                    edges = self.resize_edges_at(&window.borrow(), pointer).bits();
                 }
             }
         }
