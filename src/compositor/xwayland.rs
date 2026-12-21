@@ -36,6 +36,7 @@ use smithay::xwayland::{
     X11Surface, X11Wm, XWayland, XWaylandClientData, XWaylandEvent, XwmHandler,
 };
 
+use super::cursor::BuiltinCursors;
 use super::focus::KeyboardFocus;
 use super::{ManagedWindow, Shell, State};
 use crate::canoe;
@@ -360,7 +361,7 @@ impl State {
         let settings = X11Settings {
             scale,
             cursor_theme: Some(self.cursor.name())
-                .filter(|&name| name != super::cursor::win3x::THEME)
+                .filter(|&name| BuiltinCursors::from_theme(name).is_none())
                 .map(str::to_string),
             cursor_size: self.cursor.size(),
         };

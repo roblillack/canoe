@@ -11,7 +11,11 @@ use smithay::backend::renderer::element::memory::MemoryRenderBuffer;
 use smithay::utils::Transform;
 use xcursor::parser::{parse_xcursor, Image};
 
-pub mod win3x;
+mod bitmap;
+mod builtin;
+mod win3x;
+
+pub use builtin::BuiltinCursors;
 
 /// One frame of a cursor, at a given scale.
 #[derive(Clone)]
@@ -58,6 +62,8 @@ pub type CursorImage = (Vec<u8>, (u16, u16), (u16, u16));
 pub struct CursorTheme {
     name: String,
     size: u32,
+    /// The set drawn for any cursor the theme has none for.
+    fallback: BuiltinCursors,
     /// Frames per (cursor name, buffer scale).
     cache: HashMap<(String, u32), Vec<CursorFrame>>,
 }
@@ -67,6 +73,7 @@ impl CursorTheme {
         Self {
             name: name.to_string(),
             size: size.max(1),
+            fallback: BuiltinCursors::Win3x,
             cache: HashMap::new(),
         }
     }
@@ -120,8 +127,8 @@ impl CursorTheme {
     /// draw their own cursors). Canoe's own arrow when the theme has none.
     pub fn default_image(&self, scale: u32) -> CursorImage {
         let target = self.size * scale.max(1);
-        if self.name == win3x::THEME {
-            return win3x::image("default", target);
+        if let Some(set) = BuiltinCursors::from_theme(&self.name) {
+            return set.image("default", target);
         }
         let theme = xcursor::CursorTheme::load(&self.name);
         ["default", "left_ptr"]
@@ -140,13 +147,13 @@ impl CursorTheme {
                     (image.xhot as u16, image.yhot as u16),
                 )
             })
-            .unwrap_or_else(|| win3x::image("default", target))
+            .unwrap_or_else(|| self.fallback.image("default", target))
     }
 
     fn load(&self, name: &str, scale: u32) -> Vec<CursorFrame> {
         let target = self.size * scale;
-        if self.name == win3x::THEME {
-            return vec![win3x_frame(name, target)];
+        if let Some(set) = BuiltinCursors::from_theme(&self.name) {
+            return vec![set.frame(name, target)];
         }
         let theme = xcursor::CursorTheme::load(&self.name);
         for candidate in std::iter::once(name).chain(fallback_names(name).iter().copied()) {
@@ -169,14 +176,8 @@ impl CursorTheme {
             }
         }
         // No theme at all: draw Canoe's own cursor of that shape.
-        vec![win3x_frame(name, target)]
+        vec![self.fallback.frame(name, target)]
     }
-}
-
-/// Canoe's own cursor `name`, for a cursor `target` pixels big.
-fn win3x_frame(name: &str, target: u32) -> CursorFrame {
-    let (pixels, size, hotspot) = win3x::image(name, target);
-    CursorFrame::new(&pixels, size, hotspot, Duration::ZERO)
 }
 
 /// Older names cursor themes use for the CSS cursor names.

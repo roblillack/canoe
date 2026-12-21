@@ -2,6 +2,7 @@
 
 #![allow(dead_code)]
 
+use crate::compositor::cursor::BuiltinCursors;
 use crate::rule::Rule;
 use regex::Regex;
 use serde::de::{self, Deserializer};
@@ -150,7 +151,7 @@ impl XCursorTheme {
     pub fn exported_name(&self) -> Option<&str> {
         self.name
             .as_deref()
-            .filter(|&name| name != crate::compositor::cursor::win3x::THEME)
+            .filter(|&name| BuiltinCursors::from_theme(name).is_none())
     }
 }
 
@@ -593,7 +594,7 @@ impl Config {
     /// A theme that does load is never second-guessed.
     pub fn resolve_installed_xcursor_theme(&mut self) {
         let wanted = self.xcursor_theme_resolved().name_or_default().to_string();
-        if wanted == crate::compositor::cursor::win3x::THEME || xcursor_theme_loads(&wanted) {
+        if BuiltinCursors::from_theme(&wanted).is_some() || xcursor_theme_loads(&wanted) {
             return;
         }
         let installed = installed_xcursor_themes(&xcursor_search_paths());

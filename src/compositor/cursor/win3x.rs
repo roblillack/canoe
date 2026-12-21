@@ -2,27 +2,13 @@
 //! a white arrow outlined in black and black double-headed arrows for
 //! resizing. Chosen with `xcursor_theme = "canoe-win3x"`; needs no cursor
 //! theme installed. Also drawn when no cursor theme loads at all.
-//!
-//! The pixels are scaled up by whole factors only, so they stay crisp.
 
+use super::bitmap::{factor, Art, Bitmap};
 use super::CursorImage;
-use crate::canoe::Rect;
-
-/// The theme name that picks this set.
-pub const THEME: &str = "canoe-win3x";
 
 /// The size the art is drawn for: at this size or less it is shown at one
 /// pixel per pixel, at twice this size at two, and so on.
 const NATIVE_SIZE: u32 = 24;
-
-/// One-bit art: `#` black, `.` white, anything else clear.
-struct Art {
-    rows: &'static [&'static str],
-    hotspot: (i32, i32),
-    /// Put a white line around the black, so the cursor shows on dark
-    /// backgrounds too.
-    halo: bool,
-}
 
 const ARROW: Art = Art {
     rows: &[
@@ -256,128 +242,6 @@ fn shape(name: &str) -> Shape {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Pixel {
-    Clear,
-    Black,
-    White,
-}
-
-/// A cursor at one pixel per art pixel.
-#[derive(Clone, Debug, PartialEq)]
-struct Bitmap {
-    width: i32,
-    height: i32,
-    hotspot: (i32, i32),
-    /// Row by row.
-    pixels: Vec<Pixel>,
-}
-
-impl Bitmap {
-    fn from_art(art: &Art) -> Self {
-        let height = art.rows.len();
-        let width = art.rows.iter().map(|row| row.len()).max().unwrap_or(0);
-        let mut pixels = vec![Pixel::Clear; width * height];
-        for (y, row) in art.rows.iter().enumerate() {
-            for (x, c) in row.bytes().enumerate() {
-                pixels[y * width + x] = match c {
-                    b'#' => Pixel::Black,
-                    b'.' => Pixel::White,
-                    _ => Pixel::Clear,
-                };
-            }
-        }
-        let bitmap = Self {
-            width: width as i32,
-            height: height as i32,
-            hotspot: art.hotspot,
-            pixels,
-        };
-        if art.halo {
-            bitmap.with_halo()
-        } else {
-            bitmap
-        }
-    }
-
-    /// Where the bitmap is: from (0, 0) to its size.
-    fn bounds(&self) -> Rect {
-        Rect::from((0, 0, self.width, self.height))
-    }
-
-    /// The pixel at (`x`, `y`), clear outside the bitmap.
-    fn at(&self, x: i32, y: i32) -> Pixel {
-        if self.bounds().contains(x, y) {
-            self.pixels[(y * self.width + x) as usize]
-        } else {
-            Pixel::Clear
-        }
-    }
-
-    /// One pixel larger on every side, with white wherever a clear pixel
-    /// touches black above, below or beside it. Diagonal steps
-    /// keep their stairs, like the black line they follow.
-    fn with_halo(&self) -> Self {
-        let halo = self.bounds().inset(-1);
-        let mut pixels = Vec::with_capacity((halo.width * halo.height) as usize);
-        for y in halo.y..halo.bottom() {
-            for x in halo.x..halo.right() {
-                let here = self.at(x, y);
-                let touches_black = neighbors(x, y)
-                    .into_iter()
-                    .any(|(nx, ny)| self.at(nx, ny) == Pixel::Black);
-                pixels.push(if here == Pixel::Clear && touches_black {
-                    Pixel::White
-                } else {
-                    here
-                });
-            }
-        }
-        Self {
-            width: halo.width,
-            height: halo.height,
-            hotspot: (self.hotspot.0 - halo.x, self.hotspot.1 - halo.y),
-            pixels,
-        }
-    }
-
-    /// Flipped over the diagonal from top left to bottom right.
-    fn transposed(&self) -> Self {
-        let mut pixels = Vec::with_capacity(self.pixels.len());
-        for x in 0..self.width {
-            for y in 0..self.height {
-                pixels.push(self.at(x, y));
-            }
-        }
-        Self {
-            width: self.height,
-            height: self.width,
-            hotspot: (self.hotspot.1, self.hotspot.0),
-            pixels,
-        }
-    }
-
-    /// Flipped left to right.
-    fn mirrored(&self) -> Self {
-        let mut pixels = Vec::with_capacity(self.pixels.len());
-        for y in 0..self.height {
-            for x in (0..self.width).rev() {
-                pixels.push(self.at(x, y));
-            }
-        }
-        Self {
-            hotspot: (self.width - 1 - self.hotspot.0, self.hotspot.1),
-            pixels,
-            ..*self
-        }
-    }
-}
-
-/// The pixels left of, right of, above and below (`x`, `y`).
-fn neighbors(x: i32, y: i32) -> [(i32, i32); 4] {
-    [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]
-}
-
 fn bitmap(shape: Shape) -> Bitmap {
     match shape {
         Shape::Arrow => Bitmap::from_art(&ARROW),
@@ -392,39 +256,14 @@ fn bitmap(shape: Shape) -> Bitmap {
     }
 }
 
-/// How many screen pixels each art pixel becomes for a cursor `target`
-/// pixels big.
-fn factor(target: u32) -> i32 {
-    ((target + NATIVE_SIZE / 2) / NATIVE_SIZE).max(1) as i32
-}
-
 /// Cursor `name` for a cursor `target` pixels big.
-pub fn image(name: &str, target: u32) -> CursorImage {
-    let bitmap = bitmap(shape(name));
-    let factor = factor(target);
-    let (width, height) = (bitmap.width * factor, bitmap.height * factor);
-    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
-    for y in 0..height {
-        for x in 0..width {
-            rgba.extend_from_slice(match bitmap.at(x / factor, y / factor) {
-                Pixel::Clear => &[0, 0, 0, 0],
-                Pixel::Black => &[0, 0, 0, 255],
-                Pixel::White => &[255, 255, 255, 255],
-            });
-        }
-    }
-    (
-        rgba,
-        (width as u16, height as u16),
-        (
-            (bitmap.hotspot.0 * factor) as u16,
-            (bitmap.hotspot.1 * factor) as u16,
-        ),
-    )
+pub(super) fn image(name: &str, target: u32) -> CursorImage {
+    bitmap(shape(name)).image(factor(NATIVE_SIZE, target))
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::bitmap::{neighbors, Pixel};
     use super::*;
 
     const ALL: &[Shape] = &[
@@ -439,24 +278,6 @@ mod tests {
         Shape::Wait,
     ];
 
-    /// The bitmap as art again, for readable failures.
-    fn draw(bitmap: &Bitmap) -> String {
-        (0..bitmap.height)
-            .map(|y| {
-                (0..bitmap.width)
-                    .map(|x| match bitmap.at(x, y) {
-                        Pixel::Clear => ' ',
-                        Pixel::Black => '#',
-                        Pixel::White => '.',
-                    })
-                    .collect::<String>()
-                    .trim_end()
-                    .to_string()
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
-
     #[test]
     fn test_hotspots_are_on_the_cursor() {
         for &shape in ALL {
@@ -466,7 +287,7 @@ mod tests {
                 bitmap.at(x, y),
                 Pixel::Clear,
                 "{shape:?} hotspot {x},{y}:\n{}",
-                draw(&bitmap)
+                bitmap.draw()
             );
         }
     }
@@ -486,7 +307,7 @@ mod tests {
                             bitmap.at(nx, ny),
                             Pixel::Clear,
                             "{shape:?} at {x},{y}:\n{}",
-                            draw(&bitmap)
+                            bitmap.draw()
                         );
                     }
                 }
@@ -497,7 +318,7 @@ mod tests {
     #[test]
     fn test_resize_arrows_are_symmetric() {
         let ns = bitmap(Shape::SizeNs);
-        assert_eq!(draw(&ns.transposed()), draw(&bitmap(Shape::SizeWe)));
+        assert_eq!(ns.transposed().draw(), bitmap(Shape::SizeWe).draw());
         for shape in [
             Shape::SizeNs,
             Shape::SizeWe,
@@ -507,7 +328,7 @@ mod tests {
             let bitmap = bitmap(shape);
             // Turned by half a circle, a double-headed arrow is itself.
             let turned: Vec<Pixel> = bitmap.pixels.iter().rev().copied().collect();
-            assert_eq!(turned, bitmap.pixels, "{shape:?}:\n{}", draw(&bitmap));
+            assert_eq!(turned, bitmap.pixels, "{shape:?}:\n{}", bitmap.draw());
         }
     }
 
