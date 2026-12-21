@@ -1,7 +1,7 @@
 //! Canoe's own cursor set, in the style of Windows 3.x: one-bit pixel art,
 //! a white arrow outlined in black and black double-headed arrows for
 //! resizing. Chosen with `xcursor_theme = "canoe-win3x"`; needs no cursor
-//! theme installed.
+//! theme installed. Also drawn when no cursor theme loads at all.
 //!
 //! The pixels are scaled up by whole factors only, so they stay crisp.
 

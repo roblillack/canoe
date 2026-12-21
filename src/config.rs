@@ -585,7 +585,7 @@ impl Config {
     /// resolved name (config file, `[env]`, `XCURSOR_THEME`, or the `default`
     /// theme) names one that cannot be loaded at all. Systems that ship no
     /// `default` theme — NixOS, minimal installs, containers — would otherwise
-    /// end up with Canoe's built-in arrow for every cursor shape.
+    /// end up with Canoe's own win3x cursors in place of an installed theme.
     ///
     /// The name is written back into the config so everything follows it: the
     /// cursors Canoe draws, `XCURSOR_THEME` for the programs it launches and
@@ -618,7 +618,7 @@ impl Config {
             }
             None => eprintln!(
                 "canoe: no cursor theme installed (looked for {wanted:?}), \
-                 drawing the built-in arrow"
+                 drawing Canoe's own cursors"
             ),
         }
     }

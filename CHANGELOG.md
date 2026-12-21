@@ -79,6 +79,8 @@ While pre-1.0, the minor version is bumped for breaking changes.
 - A minimized window moves below all shown windows in the window list and
   Super+Tab, above the windows minimized before it, so switching reaches it
   only after the windows still on screen. (#145)
+- With no cursor theme installed, Canoe draws its Windows 3.x cursors, one
+  for each shape, rather than one arrow for all of them. (#148)
 
 ### Fixed
 

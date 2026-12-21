@@ -367,10 +367,9 @@ impl State {
         if self.x11_settings.as_ref() != Some(&settings) {
             // X11 programs show the cursor theme's arrow where they don't
             // pick a cursor of their own.
-            if let Some((pixels, size, hotspot)) = self.cursor.default_image(scale as u32) {
-                if let Err(err) = xwm.set_cursor(&pixels, Size::from(size), Point::from(hotspot)) {
-                    eprintln!("canoe: failed to set the X11 cursor: {err}");
-                }
+            let (pixels, size, hotspot) = self.cursor.default_image(scale as u32);
+            if let Err(err) = xwm.set_cursor(&pixels, Size::from(size), Point::from(hotspot)) {
+                eprintln!("canoe: failed to set the X11 cursor: {err}");
             }
             if let Err(err) = xwm.set_xsettings(settings.xsettings().into_iter()) {
                 eprintln!("canoe: failed to set XSETTINGS: {err}");
