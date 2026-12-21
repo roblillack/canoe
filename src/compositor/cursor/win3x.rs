@@ -242,17 +242,18 @@ fn shape(name: &str) -> Shape {
     }
 }
 
-fn bitmap(shape: Shape) -> Bitmap {
+/// The bitmap drawn for `shape`, made at compile time.
+fn bitmap(shape: Shape) -> &'static Bitmap {
     match shape {
-        Shape::Arrow => Bitmap::from_art(&ARROW),
-        Shape::SizeNs => Bitmap::from_art(&SIZE_NS),
-        Shape::SizeWe => Bitmap::from_art(&SIZE_NS).transposed(),
-        Shape::SizeNwse => Bitmap::from_art(&SIZE_NWSE),
-        Shape::SizeNesw => Bitmap::from_art(&SIZE_NWSE).mirrored(),
-        Shape::SizeAll => Bitmap::from_art(&SIZE_ALL),
-        Shape::IBeam => Bitmap::from_art(&IBEAM),
-        Shape::Cross => Bitmap::from_art(&CROSS),
-        Shape::Wait => Bitmap::from_art(&HOURGLASS),
+        Shape::Arrow => &const { Bitmap::from_art(&ARROW) },
+        Shape::SizeNs => &const { Bitmap::from_art(&SIZE_NS) },
+        Shape::SizeWe => &const { Bitmap::from_art(&SIZE_NS).transposed() },
+        Shape::SizeNwse => &const { Bitmap::from_art(&SIZE_NWSE) },
+        Shape::SizeNesw => &const { Bitmap::from_art(&SIZE_NWSE).mirrored() },
+        Shape::SizeAll => &const { Bitmap::from_art(&SIZE_ALL) },
+        Shape::IBeam => &const { Bitmap::from_art(&IBEAM) },
+        Shape::Cross => &const { Bitmap::from_art(&CROSS) },
+        Shape::Wait => &const { Bitmap::from_art(&HOURGLASS) },
     }
 }
 
@@ -327,8 +328,10 @@ mod tests {
         ] {
             let bitmap = bitmap(shape);
             // Turned by half a circle, a double-headed arrow is itself.
-            let turned: Vec<Pixel> = bitmap.pixels.iter().rev().copied().collect();
-            assert_eq!(turned, bitmap.pixels, "{shape:?}:\n{}", bitmap.draw());
+            let (w, h) = (bitmap.width, bitmap.height);
+            let turned = |x, y| bitmap.at(w - 1 - x, h - 1 - y);
+            let same = (0..h).all(|y| (0..w).all(|x| bitmap.at(x, y) == turned(x, y)));
+            assert!(same, "{shape:?}:\n{}", bitmap.draw());
         }
     }
 

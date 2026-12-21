@@ -1,5 +1,5 @@
-//! One-bit pixel art for Canoe's own cursor sets, scaled up by whole
-//! factors only so it stays crisp.
+//! One-bit pixel art for Canoe's own cursor sets, made into bitmaps at
+//! compile time and scaled up by whole factors only so it stays crisp.
 
 use super::CursorImage;
 use crate::canoe::Rect;
@@ -13,6 +13,9 @@ pub(super) struct Art {
     pub halo: bool,
 }
 
+/// The most pixels a [`Bitmap`] has across or down, its halo included.
+const MAX: usize = 24;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Pixel {
     Clear,
@@ -20,36 +23,46 @@ pub(super) enum Pixel {
     White,
 }
 
-/// A cursor at one pixel per art pixel.
-#[derive(Clone, Debug, PartialEq)]
+impl Pixel {
+    /// The pixel an art character stands for.
+    const fn from_art(c: u8) -> Self {
+        match c {
+            b'#' => Pixel::Black,
+            b'.' => Pixel::White,
+            _ => Pixel::Clear,
+        }
+    }
+}
+
+/// A cursor at one pixel per art pixel, up to [`MAX`] across and down.
+/// Its pixels are a fixed grid, so cursor sets can make it at compile time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Bitmap {
     pub width: i32,
     pub height: i32,
     pub hotspot: (i32, i32),
-    /// Row by row.
-    pub pixels: Vec<Pixel>,
+    /// Row by row, clear past the width and height.
+    pixels: [[Pixel; MAX]; MAX],
 }
 
 impl Bitmap {
-    pub fn from_art(art: &Art) -> Self {
-        let height = art.rows.len();
-        let width = art.rows.iter().map(|row| row.len()).max().unwrap_or(0);
-        let mut pixels = vec![Pixel::Clear; width * height];
-        for (y, row) in art.rows.iter().enumerate() {
-            for (x, c) in row.bytes().enumerate() {
-                pixels[y * width + x] = match c {
-                    b'#' => Pixel::Black,
-                    b'.' => Pixel::White,
-                    _ => Pixel::Clear,
-                };
+    /// The art as a bitmap. Art more than [`MAX`] pixels across or down
+    /// does not compile.
+    pub const fn from_art(art: &Art) -> Self {
+        let mut bitmap = Self::clear(0, art.rows.len() as i32, art.hotspot);
+        let mut y = 0;
+        while y < art.rows.len() {
+            let row = art.rows[y].as_bytes();
+            let mut x = 0;
+            while x < row.len() {
+                bitmap.pixels[y][x] = Pixel::from_art(row[x]);
+                x += 1;
             }
+            if row.len() as i32 > bitmap.width {
+                bitmap.width = row.len() as i32;
+            }
+            y += 1;
         }
-        let bitmap = Self {
-            width: width as i32,
-            height: height as i32,
-            hotspot: art.hotspot,
-            pixels,
-        };
         if art.halo {
             bitmap.with_halo()
         } else {
@@ -57,15 +70,30 @@ impl Bitmap {
         }
     }
 
+    /// A clear bitmap `width` by `height` pixels.
+    const fn clear(width: i32, height: i32, hotspot: (i32, i32)) -> Self {
+        Self {
+            width,
+            height,
+            hotspot,
+            pixels: [[Pixel::Clear; MAX]; MAX],
+        }
+    }
+
     /// Where the bitmap is: from (0, 0) to its size.
-    fn bounds(&self) -> Rect {
-        Rect::from((0, 0, self.width, self.height))
+    const fn bounds(&self) -> Rect {
+        Rect {
+            x: 0,
+            y: 0,
+            width: self.width,
+            height: self.height,
+        }
     }
 
     /// The pixel at (`x`, `y`), clear outside the bitmap.
-    pub fn at(&self, x: i32, y: i32) -> Pixel {
+    pub const fn at(&self, x: i32, y: i32) -> Pixel {
         if self.bounds().contains(x, y) {
-            self.pixels[(y * self.width + x) as usize]
+            self.pixels[y as usize][x as usize]
         } else {
             Pixel::Clear
         }
@@ -74,59 +102,74 @@ impl Bitmap {
     /// One pixel larger on every side, with white wherever a clear pixel
     /// touches black above, below or beside it. Diagonal steps
     /// keep their stairs, like the black line they follow.
-    fn with_halo(&self) -> Self {
+    const fn with_halo(&self) -> Self {
         let halo = self.bounds().inset(-1);
-        let mut pixels = Vec::with_capacity((halo.width * halo.height) as usize);
-        for y in halo.y..halo.bottom() {
-            for x in halo.x..halo.right() {
-                let here = self.at(x, y);
-                let touches_black = neighbors(x, y)
-                    .into_iter()
-                    .any(|(nx, ny)| self.at(nx, ny) == Pixel::Black);
-                pixels.push(if here == Pixel::Clear && touches_black {
-                    Pixel::White
-                } else {
-                    here
-                });
+        let hotspot = (self.hotspot.0 - halo.x, self.hotspot.1 - halo.y);
+        let mut out = Self::clear(halo.width, halo.height, hotspot);
+        let mut y = 0;
+        while y < out.height {
+            let mut x = 0;
+            while x < out.width {
+                let (from_x, from_y) = (x + halo.x, y + halo.y);
+                let here = self.at(from_x, from_y);
+                let clear = matches!(here, Pixel::Clear);
+                let white = clear && self.touches_black(from_x, from_y);
+                out.set(x, y, if white { Pixel::White } else { here });
+                x += 1;
             }
+            y += 1;
         }
-        Self {
-            width: halo.width,
-            height: halo.height,
-            hotspot: (self.hotspot.0 - halo.x, self.hotspot.1 - halo.y),
-            pixels,
+        out
+    }
+
+    /// Makes the pixel at (`x`, `y`) `pixel`.
+    const fn set(&mut self, x: i32, y: i32, pixel: Pixel) {
+        self.pixels[y as usize][x as usize] = pixel;
+    }
+
+    /// Whether a pixel above, below or beside (`x`, `y`) is black.
+    const fn touches_black(&self, x: i32, y: i32) -> bool {
+        let around = neighbors(x, y);
+        let mut i = 0;
+        while i < around.len() {
+            if matches!(self.at(around[i].0, around[i].1), Pixel::Black) {
+                return true;
+            }
+            i += 1;
         }
+        false
     }
 
     /// Flipped over the diagonal from top left to bottom right.
-    pub fn transposed(&self) -> Self {
-        let mut pixels = Vec::with_capacity(self.pixels.len());
-        for x in 0..self.width {
-            for y in 0..self.height {
-                pixels.push(self.at(x, y));
+    pub const fn transposed(&self) -> Self {
+        let hotspot = (self.hotspot.1, self.hotspot.0);
+        let mut out = Self::clear(self.height, self.width, hotspot);
+        let mut y = 0;
+        while y < out.height {
+            let mut x = 0;
+            while x < out.width {
+                out.set(x, y, self.at(y, x));
+                x += 1;
             }
+            y += 1;
         }
-        Self {
-            width: self.height,
-            height: self.width,
-            hotspot: (self.hotspot.1, self.hotspot.0),
-            pixels,
-        }
+        out
     }
 
     /// Flipped left to right.
-    pub fn mirrored(&self) -> Self {
-        let mut pixels = Vec::with_capacity(self.pixels.len());
-        for y in 0..self.height {
-            for x in (0..self.width).rev() {
-                pixels.push(self.at(x, y));
+    pub const fn mirrored(&self) -> Self {
+        let hotspot = (self.width - 1 - self.hotspot.0, self.hotspot.1);
+        let mut out = Self::clear(self.width, self.height, hotspot);
+        let mut y = 0;
+        while y < out.height {
+            let mut x = 0;
+            while x < out.width {
+                out.set(x, y, self.at(self.width - 1 - x, y));
+                x += 1;
             }
+            y += 1;
         }
-        Self {
-            hotspot: (self.width - 1 - self.hotspot.0, self.hotspot.1),
-            pixels,
-            ..*self
-        }
+        out
     }
 
     /// As a [`CursorImage`], each pixel drawn as a `factor`×`factor` square.
@@ -173,7 +216,7 @@ impl Bitmap {
 }
 
 /// The pixels left of, right of, above and below (`x`, `y`).
-pub(super) fn neighbors(x: i32, y: i32) -> [(i32, i32); 4] {
+pub(super) const fn neighbors(x: i32, y: i32) -> [(i32, i32); 4] {
     [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]
 }
 
