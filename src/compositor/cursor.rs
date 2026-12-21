@@ -80,6 +80,8 @@ impl From<Image> for CursorImage {
 pub struct CursorTheme {
     name: String,
     size: u32,
+    /// Where the theme's cursors come from.
+    source: Source,
     /// The set drawn for any cursor the theme has none for.
     fallback: BuiltinCursors,
     /// Frames per (cursor name, buffer scale).
@@ -91,6 +93,7 @@ impl CursorTheme {
         Self {
             name: name.to_string(),
             size: size.max(1),
+            source: Source::new(name),
             fallback: BuiltinCursors::Win3x,
             cache: HashMap::new(),
         }
@@ -98,6 +101,9 @@ impl CursorTheme {
 
     pub fn set_theme(&mut self, name: &str, size: u32) {
         if self.name != name || self.size != size {
+            if self.name != name {
+                self.source = Source::new(name);
+            }
             self.name = name.to_string();
             self.size = size.max(1);
             self.cache.clear();
@@ -144,14 +150,13 @@ impl CursorTheme {
     /// animation. Canoe's own cursor of that shape when the theme has none.
     pub fn images(&self, name: &str, scale: u32) -> Vec<CursorImage> {
         let target = self.size * scale.max(1);
-        if let Some(set) = BuiltinCursors::from_theme(&self.name) {
-            return vec![set.image(name, target)];
+        match &self.source {
+            Source::Builtin(set) => vec![set.image(name, target)],
+            Source::Xcursor(theme) => std::iter::once(name)
+                .chain(fallback_names(name).iter().copied())
+                .find_map(|candidate| theme_images(theme, candidate, target))
+                .unwrap_or_else(|| vec![self.fallback.image(name, target)]),
         }
-        let theme = xcursor::CursorTheme::load(&self.name);
-        std::iter::once(name)
-            .chain(fallback_names(name).iter().copied())
-            .find_map(|candidate| theme_images(&theme, candidate, target))
-            .unwrap_or_else(|| vec![self.fallback.image(name, target)])
     }
 
     fn load(&self, name: &str, scale: u32) -> Vec<CursorFrame> {
@@ -159,6 +164,25 @@ impl CursorTheme {
             .iter()
             .map(CursorFrame::new)
             .collect()
+    }
+}
+
+/// Where a theme's cursors come from, found once for each theme rather than
+/// for each cursor drawn.
+enum Source {
+    /// One of Canoe's own sets.
+    Builtin(BuiltinCursors),
+    /// An Xcursor theme, with its directories found and what it inherits
+    /// read.
+    Xcursor(xcursor::CursorTheme),
+}
+
+impl Source {
+    fn new(theme: &str) -> Self {
+        BuiltinCursors::from_theme(theme).map_or_else(
+            || Source::Xcursor(xcursor::CursorTheme::load(theme)),
+            Source::Builtin,
+        )
     }
 }
 
