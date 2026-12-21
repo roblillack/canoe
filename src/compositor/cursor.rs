@@ -22,7 +22,9 @@ pub struct CursorFrame {
     pub delay: Duration,
 }
 
-/// A cursor's RGBA pixels, size and hotspot.
+/// A cursor's pixels, size and hotspot. The pixels are premultiplied ARGB
+/// words in little endian, so their bytes run B, G, R, A, as in Xcursor
+/// files, in X11 and in ARGB8888 buffers.
 pub type CursorImage = (Vec<u8>, (u16, u16), (u16, u16));
 
 pub struct CursorTheme {
@@ -85,7 +87,7 @@ impl CursorTheme {
         frames.first().cloned()
     }
 
-    /// The theme's default cursor, as RGBA pixels with its size and hotspot,
+    /// The theme's default cursor, as ARGB pixels with its size and hotspot,
     /// for programs drawing at integer scale `scale` (X11 programs, which
     /// draw their own cursors).
     pub fn default_image(&self, scale: u32) -> Option<CursorImage> {
@@ -176,35 +178,21 @@ fn pick_frames(images: &[Image], target: u32) -> Vec<CursorFrame> {
         .iter()
         .filter(|image| image.width == nearest.width && image.height == nearest.height)
         .map(|image| {
-            let mut buffer = MemoryRenderBuffer::new(
+            let size = (image.width as i32, image.height as i32);
+            // Despite its name, pixels_rgba holds the bytes in the order of
+            // the file, which is the order an ARGB8888 buffer wants.
+            let buffer = MemoryRenderBuffer::from_slice(
+                &image.pixels_rgba,
                 Fourcc::Argb8888,
-                (image.width as i32, image.height as i32),
+                size,
                 1,
                 Transform::Normal,
                 None,
             );
-            // xcursor's pixels_rgba are premultiplied RGBA; the buffer wants
-            // ARGB8888 in little endian, i.e. BGRA bytes.
-            let pixels = &image.pixels_rgba;
-            let _ = buffer.render().draw(|dst: &mut [u8]| {
-                for (d, &[r, g, b, a]) in dst
-                    .as_chunks_mut::<4>()
-                    .0
-                    .iter_mut()
-                    .zip(pixels.as_chunks::<4>().0)
-                {
-                    *d = [b, g, r, a];
-                }
-                Result::<_, std::convert::Infallible>::Ok(vec![
-                    smithay::utils::Rectangle::from_size(
-                        (image.width as i32, image.height as i32).into(),
-                    ),
-                ])
-            });
             CursorFrame {
                 buffer,
                 hotspot: (image.xhot as i32, image.yhot as i32),
-                size: (image.width as i32, image.height as i32),
+                size,
                 delay: Duration::from_millis(image.delay as u64),
             }
         })

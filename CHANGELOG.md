@@ -115,6 +115,8 @@ While pre-1.0, the minor version is bumped for breaking changes.
 - The line under a window's titlebar no longer covers the top row of the
   window's content; it is now part of the titlebar, which grows by a pixel.
   (#134)
+- Cursor themes in color keep their colors. Canoe had red and blue swapped,
+  so Bibata Amber's cursors came out light blue. (#148)
 
 ## [0.7.0] - 2026-12-04
 
