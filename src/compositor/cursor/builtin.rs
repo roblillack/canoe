@@ -1,7 +1,5 @@
 //! Canoe's own cursor sets, which need no cursor theme installed.
 
-use std::time::Duration;
-
 use super::{win3x, CursorFrame, CursorImage};
 
 /// One of Canoe's own cursor sets. Picked by its theme name, and drawn for
@@ -36,8 +34,7 @@ impl BuiltinCursors {
 
     /// Cursor `name` for a cursor `target` pixels big, ready to draw.
     pub(super) fn frame(self, name: &str, target: u32) -> CursorFrame {
-        let (pixels, size, hotspot) = self.image(name, target);
-        CursorFrame::new(&pixels, size, hotspot, Duration::ZERO)
+        CursorFrame::new(&self.image(name, target))
     }
 }
 

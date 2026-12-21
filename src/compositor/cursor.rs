@@ -29,11 +29,11 @@ pub struct CursorFrame {
 }
 
 impl CursorFrame {
-    /// A frame from pixels laid out as in a [`CursorImage`].
-    fn new(pixels: &[u8], size: (u16, u16), hotspot: (u16, u16), delay: Duration) -> Self {
-        let size = widen(size);
+    /// A frame showing `image`.
+    fn new(image: &CursorImage) -> Self {
+        let size = widen(image.size);
         let buffer = MemoryRenderBuffer::from_slice(
-            pixels,
+            &image.pixels,
             Fourcc::Argb8888,
             size,
             1,
@@ -42,9 +42,9 @@ impl CursorFrame {
         );
         Self {
             buffer,
-            hotspot: widen(hotspot),
+            hotspot: widen(image.hotspot),
             size,
-            delay,
+            delay: image.delay,
         }
     }
 }
@@ -54,10 +54,29 @@ fn widen((x, y): (u16, u16)) -> (i32, i32) {
     (x.into(), y.into())
 }
 
-/// A cursor's pixels, size and hotspot. The pixels are premultiplied ARGB
-/// words in little endian, so their bytes run B, G, R, A, as in Xcursor
-/// files, in X11 and in ARGB8888 buffers.
-pub type CursorImage = (Vec<u8>, (u16, u16), (u16, u16));
+/// One image of a cursor, or of one frame of its animation.
+pub struct CursorImage {
+    /// Premultiplied ARGB words in little endian, so their bytes run B, G,
+    /// R, A, as in Xcursor files, in X11 and in ARGB8888 buffers.
+    pub pixels: Vec<u8>,
+    pub size: (u16, u16),
+    pub hotspot: (u16, u16),
+    /// How long the frame shows, for an animated cursor.
+    pub delay: Duration,
+}
+
+impl From<Image> for CursorImage {
+    fn from(image: Image) -> Self {
+        Self {
+            // Despite its name, pixels_rgba holds the bytes in the order of
+            // the file, which is the order a CursorImage has them in.
+            pixels: image.pixels_rgba,
+            size: (image.width as u16, image.height as u16),
+            hotspot: (image.xhot as u16, image.yhot as u16),
+            delay: Duration::from_millis(image.delay.into()),
+        }
+    }
+}
 
 pub struct CursorTheme {
     name: String,
@@ -140,13 +159,7 @@ impl CursorTheme {
                     .into_iter()
                     .min_by_key(|image| (image.size as i32 - target as i32).abs())
             })
-            .map(|image| {
-                (
-                    image.pixels_rgba,
-                    (image.width as u16, image.height as u16),
-                    (image.xhot as u16, image.yhot as u16),
-                )
-            })
+            .map(CursorImage::from)
             .unwrap_or_else(|| self.fallback.image("default", target))
     }
 
@@ -170,7 +183,7 @@ impl CursorTheme {
             let Some(images) = parse_xcursor(&data) else {
                 continue;
             };
-            let frames = pick_frames(&images, target);
+            let frames = pick_frames(images, target);
             if !frames.is_empty() {
                 return frames;
             }
@@ -213,25 +226,18 @@ fn fallback_names(name: &str) -> &'static [&'static str] {
 }
 
 /// The frames of the size closest to `target`.
-fn pick_frames(images: &[Image], target: u32) -> Vec<CursorFrame> {
+fn pick_frames(images: Vec<Image>, target: u32) -> Vec<CursorFrame> {
     let Some(nearest) = images
         .iter()
         .min_by_key(|image| (image.size as i32 - target as i32).abs())
+        .map(|image| (image.width, image.height))
     else {
         return Vec::new();
     };
     images
-        .iter()
-        .filter(|image| image.width == nearest.width && image.height == nearest.height)
-        .map(|image| {
-            // Despite its name, pixels_rgba holds the bytes in the order of
-            // the file, which is the order a CursorImage has them in.
-            CursorFrame::new(
-                &image.pixels_rgba,
-                (image.width as u16, image.height as u16),
-                (image.xhot as u16, image.yhot as u16),
-                Duration::from_millis(image.delay as u64),
-            )
-        })
+        .into_iter()
+        .filter(|image| (image.width, image.height) == nearest)
+        .map(CursorImage::from)
+        .map(|image| CursorFrame::new(&image))
         .collect()
 }

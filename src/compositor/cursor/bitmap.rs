@@ -1,6 +1,8 @@
 //! One-bit pixel art for Canoe's own cursor sets, made into bitmaps at
 //! compile time and scaled up by whole factors only so it stays crisp.
 
+use std::time::Duration;
+
 use super::CursorImage;
 use crate::canoe::Rect;
 
@@ -185,14 +187,15 @@ impl Bitmap {
                 });
             }
         }
-        (
+        CursorImage {
             pixels,
-            (width as u16, height as u16),
-            (
+            size: (width as u16, height as u16),
+            hotspot: (
                 (self.hotspot.0 * factor) as u16,
                 (self.hotspot.1 * factor) as u16,
             ),
-        )
+            delay: Duration::ZERO,
+        }
     }
 
     /// The bitmap as art again, for readable failures.

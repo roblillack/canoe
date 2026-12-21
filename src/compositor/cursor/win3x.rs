@@ -347,24 +347,24 @@ mod tests {
 
     #[test]
     fn test_scales_by_whole_pixels() {
-        let (pixels, size, hotspot) = image("default", 24);
-        assert_eq!(size, (13, 22));
-        assert_eq!(hotspot, (0, 0));
-        assert_eq!(pixels.len(), 13 * 22 * 4);
+        let arrow = image("default", 24);
+        assert_eq!(arrow.size, (13, 22));
+        assert_eq!(arrow.hotspot, (0, 0));
+        assert_eq!(arrow.pixels.len(), 13 * 22 * 4);
 
-        let (pixels, size, hotspot) = image("default", 48);
-        assert_eq!(size, (26, 44));
-        assert_eq!(hotspot, (0, 0));
+        let arrow = image("default", 48);
+        assert_eq!(arrow.size, (26, 44));
+        assert_eq!(arrow.hotspot, (0, 0));
         // Every pixel is fully black, fully white or clear.
-        for pixel in pixels.chunks(4) {
+        for pixel in arrow.pixels.chunks(4) {
             assert!(matches!(
                 pixel,
                 [0, 0, 0, 0] | [0, 0, 0, 255] | [255, 255, 255, 255]
             ));
         }
 
-        let (_, size, hotspot) = image("ns-resize", 72);
-        assert_eq!(size, (11 * 3, 23 * 3));
-        assert_eq!(hotspot, (5 * 3, 11 * 3));
+        let resize = image("ns-resize", 72);
+        assert_eq!(resize.size, (11 * 3, 23 * 3));
+        assert_eq!(resize.hotspot, (5 * 3, 11 * 3));
     }
 }
