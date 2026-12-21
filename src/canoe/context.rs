@@ -1083,7 +1083,7 @@ impl Context {
         // client-rendered cursors match compositor-rendered ones.
         // Unset parts stay unset, leaving clients their own defaults.
         let theme = self.config.xcursor_theme_resolved();
-        if let Some(name) = &theme.name {
+        if let Some(name) = theme.exported_name() {
             cmd.env("XCURSOR_THEME", name);
         }
         if let Some(size) = theme.size {

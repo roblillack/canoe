@@ -508,11 +508,39 @@ so they pick their own default.
 Where that lookup names a theme that is not installed, Canoe falls back to one
 that is — `Adwaita` and a few other common themes first, then whatever else it
 finds — and uses that name everywhere, including for launched programs. This is
-what happens on systems that ship no `default` theme, such as NixOS: without it,
-every cursor would come out as Canoe's built-in arrow. With no cursor theme
-installed at all, that built-in arrow is all Canoe can draw; install a theme
-(or name one with `xcursor_theme`) to get the shapes for resizing, text and
-links.
+what happens on systems that ship no `default` theme, such as NixOS. With no
+cursor theme installed at all, Canoe draws its own cursors, the set described
+below, for every shape.
+
+For cursors to go with the rest of Canoe's looks, pick its built-in set in
+the style of Windows 3.x, drawn as crisp pixels at any scale:
+
+```toml
+xcursor_theme = "canoe-win3x"
+```
+
+Where Windows 3.x had no cursor for something, they follow Windows 95. They
+are:
+
+- a white arrow, and the pointing hand of Windows Help over links
+- the arrow with a question mark beside it, for help
+- the arrow with a plus or a small arrow in a box below it, for dropping a copy
+  or a link
+- black double-headed arrows for resizing, and four-headed ones for moving
+- two bars with arrows pointing out, for moving a divider between columns or
+  rows
+- an I-beam over text, on its side over vertical text, and a crosshair
+- an hourglass, and the arrow with a small hourglass beside it while a program
+  works in the background
+- a slashed circle where something is not allowed
+- an open hand over what can be dragged, closed while dragging it
+- a magnifying glass with a plus or a minus, for zooming in or out
+
+No theme has to be installed for it. It covers the cursors Canoe draws and
+those that programs ask for by name (the cursor-shape protocol). Programs
+that draw their own cursors can't load it, so Canoe does not hand the name on
+to them as `XCURSOR_THEME`; set that in the [`[env]`](#environment-variables)
+table for the theme they should use instead.
 
 A `SIGHUP` reload changes the cursors Canoe draws right away. Programs that are
 already running keep the theme they started with.

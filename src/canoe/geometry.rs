@@ -14,17 +14,17 @@ pub struct Rect {
 impl Rect {
     /// Whether (`px`, `py`) is in the rect. Its right and bottom edges
     /// are just outside it.
-    pub fn contains(&self, px: i32, py: i32) -> bool {
+    pub const fn contains(&self, px: i32, py: i32) -> bool {
         px >= self.x && px < self.x + self.width && py >= self.y && py < self.y + self.height
     }
 
     /// The x of the rect's right edge, just past its last column.
-    pub fn right(&self) -> i32 {
+    pub const fn right(&self) -> i32 {
         self.x + self.width
     }
 
     /// The y of the rect's bottom edge, just past its last row.
-    pub fn bottom(&self) -> i32 {
+    pub const fn bottom(&self) -> i32 {
         self.y + self.height
     }
 
@@ -86,13 +86,22 @@ impl Rect {
     }
 
     /// Shrunk by `n` on every side; grown for a negative `n`.
-    pub fn inset(&self, n: i32) -> Rect {
+    pub const fn inset(&self, n: i32) -> Rect {
         Rect {
             x: self.x + n,
             y: self.y + n,
-            width: (self.width - 2 * n).max(0),
-            height: (self.height - 2 * n).max(0),
+            width: at_least_zero(self.width - 2 * n),
+            height: at_least_zero(self.height - 2 * n),
         }
+    }
+}
+
+/// `n`, or 0 if it is negative. Unlike `n.max(0)`, it works in const code.
+const fn at_least_zero(n: i32) -> i32 {
+    if n < 0 {
+        0
+    } else {
+        n
     }
 }
 

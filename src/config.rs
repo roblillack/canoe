@@ -2,6 +2,7 @@
 
 #![allow(dead_code)]
 
+use crate::compositor::cursor::BuiltinCursors;
 use crate::rule::Rule;
 use regex::Regex;
 use serde::de::{self, Deserializer};
@@ -143,6 +144,14 @@ impl XCursorTheme {
     /// Cursor size, falling back to 24.
     pub fn size_or_default(&self) -> u32 {
         self.size.unwrap_or(DEFAULT_XCURSOR_SIZE)
+    }
+
+    /// The theme name to hand to the programs Canoe launches: none for
+    /// Canoe's built-in set, which they could not load.
+    pub fn exported_name(&self) -> Option<&str> {
+        self.name
+            .as_deref()
+            .filter(|&name| BuiltinCursors::from_theme(name).is_none())
     }
 }
 
@@ -577,7 +586,7 @@ impl Config {
     /// resolved name (config file, `[env]`, `XCURSOR_THEME`, or the `default`
     /// theme) names one that cannot be loaded at all. Systems that ship no
     /// `default` theme — NixOS, minimal installs, containers — would otherwise
-    /// end up with Canoe's built-in arrow for every cursor shape.
+    /// end up with Canoe's own win3x cursors in place of an installed theme.
     ///
     /// The name is written back into the config so everything follows it: the
     /// cursors Canoe draws, `XCURSOR_THEME` for the programs it launches and
@@ -585,7 +594,7 @@ impl Config {
     /// A theme that does load is never second-guessed.
     pub fn resolve_installed_xcursor_theme(&mut self) {
         let wanted = self.xcursor_theme_resolved().name_or_default().to_string();
-        if xcursor_theme_loads(&wanted) {
+        if BuiltinCursors::from_theme(&wanted).is_some() || xcursor_theme_loads(&wanted) {
             return;
         }
         let installed = installed_xcursor_themes(&xcursor_search_paths());
@@ -610,7 +619,7 @@ impl Config {
             }
             None => eprintln!(
                 "canoe: no cursor theme installed (looked for {wanted:?}), \
-                 drawing the built-in arrow"
+                 drawing Canoe's own cursors"
             ),
         }
     }

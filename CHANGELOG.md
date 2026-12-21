@@ -56,6 +56,9 @@ While pre-1.0, the minor version is bumped for breaking changes.
   The same effect occurs on the boundaries of one monitor to the next.
   The `edge_resistance` setting controls the resistance distance in pixels.
   Setting it to 0 turns edge resistance off entirely. (#119)
+- `xcursor_theme = "canoe-win3x"` picks cursors in the style of Windows 3.x
+  that Canoe draws itself. They stay crisp at any scale and need no cursor
+  theme installed. (#148)
 
 ### Changed
 
@@ -76,6 +79,8 @@ While pre-1.0, the minor version is bumped for breaking changes.
 - A minimized window moves below all shown windows in the window list and
   Super+Tab, above the windows minimized before it, so switching reaches it
   only after the windows still on screen. (#145)
+- With no cursor theme installed, Canoe draws its Windows 3.x cursors, one
+  for each shape, rather than one arrow for all of them. (#148)
 
 ### Fixed
 
@@ -115,6 +120,8 @@ While pre-1.0, the minor version is bumped for breaking changes.
 - The line under a window's titlebar no longer covers the top row of the
   window's content; it is now part of the titlebar, which grows by a pixel.
   (#134)
+- Cursor themes in color keep their colors. Canoe had red and blue swapped,
+  so Bibata Amber's cursors came out light blue. (#148)
 
 ## [0.7.0] - 2026-12-04
 
