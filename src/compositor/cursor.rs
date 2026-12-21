@@ -84,8 +84,9 @@ pub struct CursorTheme {
     source: Source,
     /// The set drawn for any cursor the theme has none for.
     fallback: BuiltinCursors,
-    /// Frames per (cursor name, buffer scale).
-    cache: HashMap<(String, u32), Vec<CursorFrame>>,
+    /// Frames per buffer scale and cursor name. Keyed by name last, so a
+    /// lookup by `&str` needs no `String`.
+    cache: HashMap<u32, HashMap<String, Vec<CursorFrame>>>,
 }
 
 impl CursorTheme {
@@ -123,12 +124,19 @@ impl CursorTheme {
     /// The frame of cursor `name` to show `elapsed` into its animation, drawn
     /// for an output of integer scale `scale`.
     pub fn frame(&mut self, name: &str, scale: u32, elapsed: Duration) -> Option<CursorFrame> {
-        let key = (name.to_string(), scale.max(1));
-        if !self.cache.contains_key(&key) {
-            let frames = self.load(name, scale.max(1));
-            self.cache.insert(key.clone(), frames);
+        let scale = scale.max(1);
+        let cached = self
+            .cache
+            .get(&scale)
+            .is_some_and(|by_name| by_name.contains_key(name));
+        if !cached {
+            let frames = self.load(name, scale);
+            self.cache
+                .entry(scale)
+                .or_default()
+                .insert(name.to_string(), frames);
         }
-        let frames = self.cache.get(&key)?;
+        let frames = self.cache.get(&scale)?.get(name)?;
         if frames.is_empty() {
             return None;
         }
