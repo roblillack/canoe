@@ -3,7 +3,6 @@
 //! client set one.
 
 use std::collections::HashMap;
-use std::io::Read;
 use std::time::Duration;
 
 use smithay::backend::allocator::Fourcc;
@@ -141,55 +140,25 @@ impl CursorTheme {
         frames.first().cloned()
     }
 
-    /// The theme's default cursor, as ARGB pixels with its size and hotspot,
-    /// for programs drawing at integer scale `scale` (X11 programs, which
-    /// draw their own cursors). Canoe's own arrow when the theme has none.
-    pub fn default_image(&self, scale: u32) -> CursorImage {
+    /// Cursor `name` at integer scale `scale`, one image per frame of its
+    /// animation. Canoe's own cursor of that shape when the theme has none.
+    pub fn images(&self, name: &str, scale: u32) -> Vec<CursorImage> {
         let target = self.size * scale.max(1);
         if let Some(set) = BuiltinCursors::from_theme(&self.name) {
-            return set.image("default", target);
+            return vec![set.image(name, target)];
         }
         let theme = xcursor::CursorTheme::load(&self.name);
-        ["default", "left_ptr"]
-            .iter()
-            .find_map(|name| {
-                let data = std::fs::read(theme.load_icon(name)?).ok()?;
-                let images = parse_xcursor(&data)?;
-                images
-                    .into_iter()
-                    .min_by_key(|image| (image.size as i32 - target as i32).abs())
-            })
-            .map(CursorImage::from)
-            .unwrap_or_else(|| self.fallback.image("default", target))
+        std::iter::once(name)
+            .chain(fallback_names(name).iter().copied())
+            .find_map(|candidate| theme_images(&theme, candidate, target))
+            .unwrap_or_else(|| vec![self.fallback.image(name, target)])
     }
 
     fn load(&self, name: &str, scale: u32) -> Vec<CursorFrame> {
-        let target = self.size * scale;
-        if let Some(set) = BuiltinCursors::from_theme(&self.name) {
-            return vec![set.frame(name, target)];
-        }
-        let theme = xcursor::CursorTheme::load(&self.name);
-        for candidate in std::iter::once(name).chain(fallback_names(name).iter().copied()) {
-            let Some(path) = theme.load_icon(candidate) else {
-                continue;
-            };
-            let mut data = Vec::new();
-            let Ok(mut file) = std::fs::File::open(path) else {
-                continue;
-            };
-            if file.read_to_end(&mut data).is_err() {
-                continue;
-            }
-            let Some(images) = parse_xcursor(&data) else {
-                continue;
-            };
-            let frames = pick_frames(images, target);
-            if !frames.is_empty() {
-                return frames;
-            }
-        }
-        // No theme at all: draw Canoe's own cursor of that shape.
-        vec![self.fallback.frame(name, target)]
+        self.images(name, scale)
+            .iter()
+            .map(CursorFrame::new)
+            .collect()
     }
 }
 
@@ -225,19 +194,19 @@ fn fallback_names(name: &str) -> &'static [&'static str] {
     }
 }
 
-/// The frames of the size closest to `target`.
-fn pick_frames(images: Vec<Image>, target: u32) -> Vec<CursorFrame> {
-    let Some(nearest) = images
+/// The images of cursor `name` in `theme`, at the size closest to
+/// `target`. None if the theme has no such cursor.
+fn theme_images(theme: &xcursor::CursorTheme, name: &str, target: u32) -> Option<Vec<CursorImage>> {
+    let data = std::fs::read(theme.load_icon(name)?).ok()?;
+    let images = parse_xcursor(&data)?;
+    let nearest = images
         .iter()
         .min_by_key(|image| (image.size as i32 - target as i32).abs())
-        .map(|image| (image.width, image.height))
-    else {
-        return Vec::new();
-    };
-    images
+        .map(|image| (image.width, image.height))?;
+    let frames = images
         .into_iter()
         .filter(|image| (image.width, image.height) == nearest)
         .map(CursorImage::from)
-        .map(|image| CursorFrame::new(&image))
-        .collect()
+        .collect();
+    Some(frames)
 }

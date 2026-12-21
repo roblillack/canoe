@@ -1,6 +1,6 @@
 //! Canoe's own cursor sets, which need no cursor theme installed.
 
-use super::{win3x, CursorFrame, CursorImage};
+use super::{win3x, CursorImage};
 
 /// One of Canoe's own cursor sets. Picked by its theme name, and drawn for
 /// any cursor that no theme has.
@@ -30,11 +30,6 @@ impl BuiltinCursors {
         match self {
             Self::Win3x => win3x::image(name, target),
         }
-    }
-
-    /// Cursor `name` for a cursor `target` pixels big, ready to draw.
-    pub(super) fn frame(self, name: &str, target: u32) -> CursorFrame {
-        CursorFrame::new(&self.image(name, target))
     }
 }
 
