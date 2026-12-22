@@ -115,6 +115,8 @@ While pre-1.0, the minor version is bumped for breaking changes.
 - The line under a window's titlebar no longer covers the top row of the
   window's content; it is now part of the titlebar, which grows by a pixel.
   (#134)
+- Games that lock the pointer can now turn freely without hitting a screen
+  edge or losing the pointer to another monitor.
 
 ## [0.7.0] - 2026-12-04
 

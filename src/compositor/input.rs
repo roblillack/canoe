@@ -15,6 +15,7 @@ use smithay::output::Output;
 use smithay::reexports::wayland_server::protocol::wl_data_device_manager::DndAction;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, Rectangle, SERIAL_COUNTER};
+use smithay::wayland::pointer_constraints::{with_pointer_constraint, PointerConstraint};
 use smithay::wayland::selection::data_device::DnDGrab;
 use smithay::wayland::shell::wlr_layer::{KeyboardInteractivity, Layer as WlrLayer};
 
@@ -422,7 +423,25 @@ impl State {
         time: u32,
         relative: Option<RelativeMotion>,
     ) {
+        // Still goes through move_pointer: what is under a locked pointer
+        // may have changed, which releases the lock.
+        let location = if self.pointer_locked_to().is_some() {
+            self.pointer_location
+        } else {
+            location
+        };
         self.move_pointer(location, time, relative);
+    }
+
+    /// The surface that holds the pointer locked.
+    fn pointer_locked_to(&self) -> Option<WlSurface> {
+        let pointer = self.seat.get_pointer().unwrap();
+        pointer.current_focus().filter(|surface| {
+            with_pointer_constraint(surface, &pointer, |constraint| {
+                constraint
+                    .is_some_and(|c| c.is_active() && matches!(&*c, PointerConstraint::Locked(_)))
+            })
+        })
     }
 
     fn move_pointer(
@@ -431,6 +450,7 @@ impl State {
         time: u32,
         relative: Option<RelativeMotion>,
     ) {
+        let locked = self.pointer_locked_to();
         let location = self.clamp_to_outputs(location);
         self.pointer_location = location;
         let pointer = self.seat.get_pointer().unwrap();
@@ -457,15 +477,17 @@ impl State {
 
         let focus = self.update_pointer_target(location);
         self.retarget_drag(focus.as_ref().map(|(surface, _)| surface));
-        pointer.motion(
-            self,
-            focus.clone(),
-            &MotionEvent {
-                location,
-                serial,
-                time,
-            },
-        );
+        if locked.is_none() || locked.as_ref() != focus.as_ref().map(|(surface, _)| surface) {
+            pointer.motion(
+                self,
+                focus.clone(),
+                &MotionEvent {
+                    location,
+                    serial,
+                    time,
+                },
+            );
+        }
         if let Some((delta, delta_unaccel, utime)) = relative {
             pointer.relative_motion(
                 self,
@@ -625,7 +647,7 @@ impl State {
             return;
         }
         let time = self.start_time.elapsed().as_millis() as u32;
-        self.on_pointer_motion(location, time, None);
+        self.move_pointer(location, time, None);
     }
 
     /// Give pointer focus to what is under the pointer again. This isn't
