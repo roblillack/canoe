@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};
 use smithay::backend::allocator::Fourcc;
-use smithay::backend::drm::compositor::FrameFlags;
+use smithay::backend::drm::compositor::{FrameFlags, PrimaryPlaneElement};
 use smithay::backend::drm::exporter::gbm::GbmFramebufferExporter;
 use smithay::backend::drm::output::{DrmOutput, DrmOutputManager, DrmOutputRenderElements};
 use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmEvent, DrmNode, NodeType};
@@ -815,6 +815,7 @@ fn render(state: &mut State, crtc: crtc::Handle) {
     };
     let output = data.surfaces.get(&crtc).map(|s| s.output.clone());
     let mut queued = false;
+    let mut retry = false;
     let mut damage = None;
     if let Some(output) = output.as_ref() {
         let elements = state.output_elements(&mut data.renderer, output);
@@ -828,6 +829,23 @@ fn render(state: &mut State, crtc: crtc::Handle) {
                 CLEAR_COLOR,
                 FrameFlags::DEFAULT,
             ) {
+                // If KMS can't wait on the render fence, we have to wait
+                // before queuing the frame. Retry an interrupted wait once.
+                Ok(result)
+                    if !result.is_empty
+                        && result.needs_sync()
+                        && matches!(
+                            &result.primary_element,
+                            PrimaryPlaneElement::Swapchain(plane)
+                                if plane.sync.wait().or_else(|_| plane.sync.wait()).is_err()
+                        ) =>
+                {
+                    if !std::mem::replace(&mut surface.failing, true) {
+                        eprintln!("canoe: waiting for rendering on {} failed", output.name());
+                    }
+                    surface.drm_output.reset_buffers();
+                    retry = true;
+                }
                 Ok(result) => {
                     if !result.is_empty {
                         let size = output.current_mode().map(|m| m.size).unwrap_or_default();
@@ -871,8 +889,8 @@ fn render(state: &mut State, crtc: crtc::Handle) {
         arm_watchdog(state);
     }
     if !queued {
-        // Nothing changed: let clients draw their next frame after about
-        // a refresh, without a page flip.
+        // No page flip: let clients draw their next frame after about
+        // a refresh. Redraw then too if the wait failed.
         let refresh = output
             .current_mode()
             .map(|m| Duration::from_secs_f64(1000.0 / m.refresh.max(1) as f64))
@@ -882,6 +900,13 @@ fn render(state: &mut State, crtc: crtc::Handle) {
                 .loop_handle
                 .insert_source(Timer::from_duration(refresh), move |_, _, state| {
                     state.post_render(&output);
+                    if retry {
+                        if let Some(managed) = state.outputs.iter_mut().find(|o| o.output == output)
+                        {
+                            managed.redraw_needed = true;
+                        }
+                        super::Backend::schedule_redraws(state);
+                    }
                     TimeoutAction::Drop
                 });
     }
