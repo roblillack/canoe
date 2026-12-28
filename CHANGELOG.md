@@ -84,6 +84,8 @@ While pre-1.0, the minor version is bumped for breaking changes.
   using explicit sync. (#118)
 - Programs keeping the GPU busy make the screen miss fewer refreshes: Canoe
   draws with a high-priority GPU context. (#123)
+- On displays that can't wait for the GPU to finish drawing a frame,
+  Canoe waits before handing the frame to the display.
 - Super+Right puts a window wider than half the screen at its right edge,
   rather than at the middle with the rest of it off the screen. (#135)
 - The screen locker gets the pointer as soon as the screen locks, so it can
