@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags, GbmDevice};
 use smithay::backend::allocator::Fourcc;
-use smithay::backend::drm::compositor::FrameFlags;
+use smithay::backend::drm::compositor::{FrameFlags, PrimaryPlaneElement};
 use smithay::backend::drm::exporter::gbm::GbmFramebufferExporter;
 use smithay::backend::drm::output::{DrmOutput, DrmOutputManager, DrmOutputRenderElements};
 use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmEvent, DrmNode, NodeType};
@@ -33,7 +33,11 @@ use smithay::backend::egl::context::ContextPriority;
 use smithay::backend::egl::{EGLContext, EGLDisplay};
 use smithay::backend::input::InputEvent;
 use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface};
+use smithay::backend::renderer::element::{
+    Element, RenderElement, RenderElementPresentationState, RenderElementStates, UnderlyingStorage,
+};
 use smithay::backend::renderer::gles::GlesRenderer;
+use smithay::backend::renderer::utils::Buffer;
 use smithay::backend::renderer::{ImportDma, ImportMemWl};
 use smithay::backend::session::libseat::LibSeatSession;
 use smithay::backend::session::{Event as SessionEvent, Session};
@@ -45,6 +49,7 @@ use smithay::reexports::input::event::switch::Switch;
 use smithay::reexports::input::{self as libinput, Device, Libinput};
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::utils::DeviceFd;
+use smithay::wayland::dmabuf::get_dmabuf;
 use smithay::wayland::drm_syncobj::{supports_syncobj_eventfd, DrmSyncobjState};
 
 use super::{edid, Backend};
@@ -63,8 +68,12 @@ const FLIP_TIMEOUT: Duration = Duration::from_secs(1);
 const PROBE_RETRIES: u32 = 10;
 const PROBE_RETRY_INTERVAL: Duration = Duration::from_secs(1);
 
-type CanoeDrmOutput =
-    DrmOutput<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, (), DrmDeviceFd>;
+type CanoeDrmOutput = DrmOutput<
+    GbmAllocator<DrmDeviceFd>,
+    GbmFramebufferExporter<DrmDeviceFd>,
+    Vec<Buffer>,
+    DrmDeviceFd,
+>;
 
 /// What a connector shows.
 struct Surface {
@@ -130,7 +139,7 @@ impl Surface {
         let reset = self.drm_output.with_compositor(|c| {
             if !cleared {
                 // Frames in flight would hold back the next one.
-                while let Ok(Some(())) = c.frame_submitted() {}
+                while let Ok(Some(_)) = c.frame_submitted() {}
             }
             c.reset_state()
         });
@@ -146,7 +155,7 @@ pub struct UdevData {
     manager: DrmOutputManager<
         GbmAllocator<DrmDeviceFd>,
         GbmFramebufferExporter<DrmDeviceFd>,
-        (),
+        Vec<Buffer>,
         DrmDeviceFd,
     >,
     surfaces: HashMap<crtc::Handle, Surface>,
@@ -809,6 +818,44 @@ pub fn schedule_redraws(state: &mut State) {
     }
 }
 
+/// Keep a reference to the client buffer, even when an animation makes
+/// the element unsuitable for direct scan-out.
+fn client_dmabuf<'a>(
+    element: &'a CanoeElement<GlesRenderer>,
+    renderer: &mut GlesRenderer,
+) -> Option<&'a Buffer> {
+    if let CanoeElement::Warped(piece) = element {
+        return client_dmabuf(piece.inner(), renderer);
+    }
+    match element.underlying_storage(renderer) {
+        Some(UnderlyingStorage::Wayland(buffer)) if get_dmabuf(buffer).is_ok() => Some(buffer),
+        _ => None,
+    }
+}
+
+/// Smithay signals a client's release point when the last Buffer drops.
+/// A new commit can replace it while GLES is still reading it. Keep the
+/// composited dmabufs in the frame's user data until frame_submitted.
+/// Smithay already holds buffers scanned out directly.
+fn composited_buffers(
+    elements: &[CanoeElement<GlesRenderer>],
+    states: &RenderElementStates,
+    renderer: &mut GlesRenderer,
+) -> Vec<Buffer> {
+    elements
+        .iter()
+        .filter_map(|element| {
+            let state = states.states.get(element.id())?;
+            match state.presentation_state {
+                RenderElementPresentationState::Rendering { .. } => {
+                    client_dmabuf(element, renderer).cloned()
+                }
+                _ => None,
+            }
+        })
+        .collect()
+}
+
 fn render(state: &mut State, crtc: crtc::Handle) {
     let Backend::Udev(mut data) = std::mem::replace(&mut state.backend, Backend::None) else {
         return;
@@ -832,7 +879,13 @@ fn render(state: &mut State, crtc: crtc::Handle) {
                     if !result.is_empty {
                         let size = output.current_mode().map(|m| m.size).unwrap_or_default();
                         damage = Some(vec![smithay::utils::Rectangle::from_size(size)]);
-                        match surface.drm_output.queue_frame(()) {
+                        let buffers = match &result.primary_element {
+                            PrimaryPlaneElement::Swapchain(_) => {
+                                composited_buffers(&elements, &result.states, renderer)
+                            }
+                            PrimaryPlaneElement::Element(_) => Vec::new(),
+                        };
+                        match surface.drm_output.queue_frame(buffers) {
                             Ok(()) => {
                                 queued = true;
                                 surface.flip_since.get_or_insert_with(Instant::now);
@@ -841,6 +894,13 @@ fn render(state: &mut State, crtc: crtc::Handle) {
                                 }
                             }
                             Err(err) => {
+                                // No page flip will tell us when GLES is done.
+                                // The elements still hold the client buffers here.
+                                if let PrimaryPlaneElement::Swapchain(plane) =
+                                    &result.primary_element
+                                {
+                                    let _ = plane.sync.wait().or_else(|_| plane.sync.wait());
+                                }
                                 if !std::mem::replace(&mut surface.failing, true) {
                                     eprintln!(
                                         "canoe: showing a frame on {} failed: {err}",

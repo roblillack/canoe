@@ -393,6 +393,10 @@ pub struct WarpedElement<E> {
 }
 
 impl<E: Element> WarpedElement<E> {
+    pub(super) fn inner(&self) -> &E {
+        &self.element
+    }
+
     /// All of `element`, drawn into `geometry`.
     pub fn at(element: E, geometry: Rectangle<i32, Physical>) -> Self {
         WarpedElement {
